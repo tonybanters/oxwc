@@ -67,8 +67,20 @@ static int open_drm_device(owl_display *display) {
 	int fallback = -1;
 
 	for (int i = 0; drm_paths[i] != NULL; i++) {
+		int fd = owl_session_open_device(display, drm_paths[i]);
+		if (fd < 0) continue;
 
 		uint64_t has_dumb = 0;
+		if (drmGetCap(fd, DRM_CAP_DUMB_BUFFER, &has_dumb) < 0 || !has_dumb) {
+			owl_session_close_device(display, fd);
+			continue;
+		}
+
+		if (fallback < 0) {
+			fallback = fd;
+		} else {
+			owl_session_close_device(display, fd);
+		}
 	}
 
 	return fallback;
@@ -166,15 +178,25 @@ owl_display *owl_display_create(void) {
 
 	display->drm_fd = -1;
 
+	if (!owl_session_init(display)) {
+		fprintf(stderr, "owl: failed to open seat\n");
+		wl_display_destroy(display->wayland_display);
+		free(display);
+		return NULL;
+	}
+
 	display->drm_fd = open_drm_device(display);
 	if (display->drm_fd < 0) {
 		fprintf(stderr, "owl: failed to open DRM device\n");
+		owl_session_cleanup(display);
 		wl_display_destroy(display->wayland_display);
 		free(display);
 		return NULL;
 	}
 
 	if (!init_gbm(display)) {
+		owl_session_close_device(display, display->drm_fd);
+		owl_session_cleanup(display);
 		wl_display_destroy(display->wayland_display);
 		free(display);
 		return NULL;
@@ -182,6 +204,8 @@ owl_display *owl_display_create(void) {
 
 	if (!init_egl(display)) {
 		gbm_device_destroy(display->gbm_device);
+		owl_session_close_device(display, display->drm_fd);
+		owl_session_cleanup(display);
 		wl_display_destroy(display->wayland_display);
 		free(display);
 		return NULL;
@@ -207,8 +231,10 @@ void owl_display_destroy(owl_display *display) {
 	if (display->egl_display) eglTerminate(display->egl_display);
 	if (display->gbm_device) gbm_device_destroy(display->gbm_device);
 	if (display->drm_fd >= 0) {
+		owl_session_close_device(display, display->drm_fd);
 		display->drm_fd = -1;
 	}
+	owl_session_cleanup(display);
 	if (display->wayland_display) wl_display_destroy(display->wayland_display);
 
 	free(display);

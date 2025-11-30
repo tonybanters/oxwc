@@ -7,11 +7,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef struct owl_session owl_session;
+
 struct owl_display {
 	struct wl_display *wayland_display;
 	struct wl_event_loop *event_loop;
 	const char *socket_name;
 	bool running;
+
+	owl_session *session;
 	int drm_fd;
 	struct gbm_device *gbm_device;
 	void *egl_display;
@@ -110,5 +114,11 @@ struct owl_display {
 	bool locked;
 };
 void owl_input_process_events(owl_display *display);
+
+bool owl_session_init(owl_display *display);
+void owl_session_cleanup(owl_display *display);
+int owl_session_open_device(owl_display *display, const char *path);
+void owl_session_close_device(owl_display *display, int fd);
+bool owl_session_is_active(owl_display *display);
 
 #endif
