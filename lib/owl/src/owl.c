@@ -16,6 +16,8 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <gbm.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 #include <drm_fourcc.h>
@@ -81,6 +83,61 @@ static bool init_gbm(owl_display *display) {
 	return true;
 }
 
+static PFNEGLGETPLATFORMDISPLAYEXTPROC get_platform_display_ext = NULL;
+
+static bool init_egl(owl_display *display) {
+	get_platform_display_ext = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+		eglGetProcAddress("eglGetPlatformDisplayEXT");
+
+	if (get_platform_display_ext) {
+		display->egl_display = get_platform_display_ext(EGL_PLATFORM_GBM_KHR, display->gbm_device, NULL);
+	} else {
+		display->egl_display = eglGetDisplay((EGLNativeDisplayType)display->gbm_device);
+	}
+
+	if (display->egl_display == EGL_NO_DISPLAY) {
+		fprintf(stderr, "owl: failed to get EGL display\n");
+		return false;
+	}
+
+	EGLint major, minor;
+	if (!eglInitialize(display->egl_display, &major, &minor)) {
+		fprintf(stderr, "owl: failed to initialize EGL\n");
+		return false;
+	}
+
+	if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+		fprintf(stderr, "owl: failed to bind OpenGL ES API\n");
+		return false;
+	}
+
+	EGLint config_attribs[] = {
+		EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+		EGL_RED_SIZE, 8,
+		EGL_GREEN_SIZE, 8,
+		EGL_BLUE_SIZE, 8,
+		EGL_ALPHA_SIZE, 8,
+		EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+		EGL_NONE
+	};
+
+	EGLint num_configs;
+	if (!eglChooseConfig(display->egl_display, config_attribs, &display->egl_config, 1, &num_configs) || num_configs < 1) {
+		fprintf(stderr, "owl: failed to choose EGL config\n");
+		return false;
+	}
+
+	EGLint context_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+	display->egl_context = eglCreateContext(display->egl_display, display->egl_config, EGL_NO_CONTEXT, context_attribs);
+
+	if (display->egl_context == EGL_NO_CONTEXT) {
+		fprintf(stderr, "owl: failed to create EGL context\n");
+		return false;
+	}
+
+	return true;
+}
+
 owl_display *owl_display_create(void) {
 	owl_display *display = calloc(1, sizeof(owl_display));
 	if (!display) return NULL;
@@ -123,6 +180,13 @@ owl_display *owl_display_create(void) {
 		return NULL;
 	}
 
+	if (!init_egl(display)) {
+		gbm_device_destroy(display->gbm_device);
+		wl_display_destroy(display->wayland_display);
+		free(display);
+		return NULL;
+	}
+
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
 	display->running = false;
@@ -139,6 +203,8 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
+	if (display->egl_display) eglTerminate(display->egl_display);
 	if (display->gbm_device) gbm_device_destroy(display->gbm_device);
 	if (display->drm_fd >= 0) {
 		display->drm_fd = -1;
