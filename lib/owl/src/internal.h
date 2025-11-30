@@ -1,0 +1,112 @@
+#ifndef OWL_INTERNAL_H
+#define OWL_INTERNAL_H
+
+#include <owl/owl.h>
+#include <wayland-server-core.h>
+#include <xf86drmMode.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+struct owl_display {
+	struct wl_display *wayland_display;
+	struct wl_event_loop *event_loop;
+	const char *socket_name;
+	bool running;
+	void *egl_display;
+	void *egl_context;
+	void *egl_config;
+
+	struct libinput *libinput;
+	struct udev *udev;
+	uint32_t modifier_state;
+	int32_t keyboard_repeat_rate;
+	int32_t keyboard_repeat_delay;
+	int input_device_count;
+	bool tap_to_click;
+	bool natural_scroll;
+	char *accel_profile;
+	int output_count;
+
+	struct wl_list windows;
+	int window_count;
+	bool popup_grab_swallow_release;
+
+	struct wl_list surfaces;
+	int surface_count;
+	struct wl_global *compositor_global;
+	struct wl_global *shm_global;
+	struct wl_global *subcompositor_global;
+	struct wl_global *data_device_manager_global;
+	int window_callback_count[12];
+	int input_callback_count[5];
+	int output_callback_count[3];
+	int layer_surface_callback_count[4];
+	int layer_surface_count;
+	struct wl_global *layer_shell_global;
+
+	struct wl_list workspaces;
+	int workspace_count;
+	struct wl_global *workspace_manager_global;
+	struct wl_list workspace_manager_resources;
+	struct wl_list workspace_group_resources;
+	int workspace_callback_count[3];
+	int gesture_callback_count[3];
+
+	struct wl_event_source *drm_event_source;
+	struct wl_event_source *signal_sources[2];
+
+	struct wl_global *seat_global;
+	struct wl_list keyboards;
+	struct wl_list pointers;
+	double pointer_x;
+	double pointer_y;
+	int keymap_fd;
+	uint32_t keymap_size;
+	int32_t cursor_hotspot_x;
+	int32_t cursor_hotspot_y;
+	uint32_t cursor_shape;
+	uint32_t cursor_generation;
+	bool cursor_hidden;
+	struct wl_global *cursor_shape_manager_global;
+
+	struct wl_global *idle_notifier_global;
+	struct wl_global *idle_inhibit_manager_global;
+	struct wl_list idle_notifications;
+	struct wl_list idle_inhibitors;
+
+	struct wl_global *activation_global;
+	struct wl_list activation_tokens;
+	uint32_t activation_token_serial;
+
+	struct wl_global *foreign_manager_global;
+	struct wl_list foreign_managers;
+	struct wl_list foreign_handles;
+	struct wl_event_source *drm_monitor_source;
+	void *render_callback_data;
+
+	struct wl_global *screencopy_manager_global;
+	int screencopy_frame_count;
+
+	struct wl_list data_devices;
+	uint32_t clipboard_serial;
+
+	struct wl_global *primary_selection_manager_global;
+	struct wl_list primary_devices;
+	uint32_t primary_serial;
+
+	struct wl_global *data_control_manager_global;
+	struct wl_list data_control_devices;
+
+	struct wl_global *dmabuf_global;
+	int dmabuf_format_count;
+	bool dmabuf_import_supported;
+
+	struct wl_global *viewporter_global;
+
+	struct wl_global *session_lock_manager_global;
+	int lock_surface_count;
+	bool locked;
+};
+void owl_input_process_events(owl_display *display);
+
+#endif

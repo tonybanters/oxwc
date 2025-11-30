@@ -1,0 +1,9 @@
+* owl
+
+Open Wayland Library. A small library for writing wayland compositors without wlroots.
+
+* Building
+#+begin_src sh
+muon setup -Dmuon.pkgconfig=exec build
+samu -C build
+#+end_src
