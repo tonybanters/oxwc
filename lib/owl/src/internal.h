@@ -12,6 +12,8 @@ struct owl_display {
 	struct wl_event_loop *event_loop;
 	const char *socket_name;
 	bool running;
+	int drm_fd;
+	struct gbm_device *gbm_device;
 	void *egl_display;
 	void *egl_context;
 	void *egl_config;

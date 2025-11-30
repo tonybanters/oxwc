@@ -15,6 +15,7 @@
 #include <time.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <gbm.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 #include <drm_fourcc.h>
@@ -53,6 +54,33 @@ static struct wl_listener client_created_listener = {
 	.notify = client_created,
 };
 
+/**
+ * picks the first card with a monitor plugged in, so an unused igpu on card0
+ * doesn't win. falls back to the first usable card if nothing is connected
+ */
+static int open_drm_device(owl_display *display) {
+	const char *drm_paths[] = {
+		"/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2", "/dev/dri/card3", NULL
+	};
+	int fallback = -1;
+
+	for (int i = 0; drm_paths[i] != NULL; i++) {
+
+		uint64_t has_dumb = 0;
+	}
+
+	return fallback;
+}
+
+static bool init_gbm(owl_display *display) {
+	display->gbm_device = gbm_create_device(display->drm_fd);
+	if (!display->gbm_device) {
+		fprintf(stderr, "owl: failed to create GBM device\n");
+		return false;
+	}
+	return true;
+}
+
 owl_display *owl_display_create(void) {
 	owl_display *display = calloc(1, sizeof(owl_display));
 	if (!display) return NULL;
@@ -79,6 +107,22 @@ owl_display *owl_display_create(void) {
 
 	signal(SIGPIPE, SIG_IGN);
 
+	display->drm_fd = -1;
+
+	display->drm_fd = open_drm_device(display);
+	if (display->drm_fd < 0) {
+		fprintf(stderr, "owl: failed to open DRM device\n");
+		wl_display_destroy(display->wayland_display);
+		free(display);
+		return NULL;
+	}
+
+	if (!init_gbm(display)) {
+		wl_display_destroy(display->wayland_display);
+		free(display);
+		return NULL;
+	}
+
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
 	display->running = false;
@@ -95,6 +139,10 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+	if (display->gbm_device) gbm_device_destroy(display->gbm_device);
+	if (display->drm_fd >= 0) {
+		display->drm_fd = -1;
+	}
 	if (display->wayland_display) wl_display_destroy(display->wayland_display);
 
 	free(display);

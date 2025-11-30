@@ -20,6 +20,7 @@ add_project_arguments(
 
 wayland_server = dependency('wayland-server')
 libdrm = dependency('libdrm')
+gbm = dependency('gbm')
 libm = cc.find_library('m', required: false)
 
 owl_inc = include_directories('lib/owl/include', 'lib/owl/src')
@@ -30,7 +31,7 @@ owl = static_library(
   ),
   include_directories: owl_inc,
   dependencies: [
-    wayland_server, libdrm,
+    wayland_server, libdrm, gbm,
     libm,
   ],
 )
