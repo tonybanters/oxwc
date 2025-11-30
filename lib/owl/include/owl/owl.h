@@ -20,10 +20,33 @@ struct xkb_state;
 struct wl_event_source;
 typedef struct owl_display owl_display;
 
+typedef struct owl_output {
+	int x;
+	int y;
+	int width;
+	int height;
+	float scale;
+	char *name;
+
+	owl_display *display;
+	uint32_t drm_connector_id;
+	uint32_t drm_crtc_id;
+	char drm_mode[68];
+	struct gbm_surface *gbm_surface;
+	void *egl_surface;
+	uint32_t framebuffer_id;
+	struct gbm_bo *current_bo;
+	struct gbm_bo *next_bo;
+	bool page_flip_pending;
+	bool powered_off;
+	struct wl_global *wl_output_global;
+} owl_output;
+
 owl_display *owl_display_create(void);
 void owl_display_destroy(owl_display *display);
 void owl_display_run(owl_display *display);
 void owl_display_terminate(owl_display *display);
 const char *owl_display_get_socket(owl_display *display);
+owl_output **owl_display_get_outputs(owl_display *display, int *count);
 
 #endif

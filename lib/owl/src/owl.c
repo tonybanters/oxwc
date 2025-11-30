@@ -38,6 +38,80 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static owl_output *find_output_for_connector(owl_display *display, uint32_t connector_id) {
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i] && display->outputs[i]->drm_connector_id == connector_id) {
+			return display->outputs[i];
+		}
+	}
+	return NULL;
+}
+
+/**
+ * adds outputs for new connectors and drops disconnected ones
+ * used at startup and on hotplug
+ */
+static void scan_connectors(owl_display *display) {
+	drmModeRes *resources = drmModeGetResources(display->drm_fd);
+	if (!resources) {
+		fprintf(stderr, "owl: failed to get DRM resources\n");
+		return;
+	}
+
+	bool still_connected[OWL_MAX_OUTPUTS] = {false};
+
+	for (int ci = 0; ci < resources->count_connectors; ci++) {
+		drmModeConnector *connector = drmModeGetConnector(display->drm_fd,
+			resources->connectors[ci]);
+		if (!connector) continue;
+
+		bool usable = connector->connection == DRM_MODE_CONNECTED &&
+		              connector->count_modes > 0;
+		owl_output *existing = find_output_for_connector(display, connector->connector_id);
+
+		if (usable && existing) {
+			for (int i = 0; i < display->output_count; i++) {
+				if (display->outputs[i] == existing) still_connected[i] = true;
+			}
+		} else if (usable && !existing) {
+			int previous_count = display->output_count;
+			if (display->output_count > previous_count) {
+				still_connected[display->output_count - 1] = true;
+			}
+		}
+
+		drmModeFreeConnector(connector);
+	}
+
+	drmModeFreeResources(resources);
+}
+
+void owl_output_init(owl_display *display) {
+
+	scan_connectors(display);
+}
+
+void owl_output_cleanup(owl_display *display) {
+	if (display->drm_monitor_source) {
+		wl_event_source_remove(display->drm_monitor_source);
+		display->drm_monitor_source = NULL;
+	}
+
+	for (int i = 0; i < display->output_count; i++) {
+		display->outputs[i] = NULL;
+	}
+	display->output_count = 0;
+}
+
+owl_output **owl_display_get_outputs(owl_display *display, int *count) {
+	if (!display || !count) {
+		if (count) *count = 0;
+		return NULL;
+	}
+	*count = display->output_count;
+	return display->outputs;
+}
+
 static void client_destroyed(struct wl_listener *listener, void *data) {
 	free(listener);
 }
@@ -211,6 +285,8 @@ owl_display *owl_display_create(void) {
 		return NULL;
 	}
 
+	owl_output_init(display);
+
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
 	display->running = false;
@@ -227,6 +303,7 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+	owl_output_cleanup(display);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);
 	if (display->gbm_device) gbm_device_destroy(display->gbm_device);

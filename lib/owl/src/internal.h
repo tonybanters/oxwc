@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define OWL_MAX_OUTPUTS 8
+
 typedef struct owl_session owl_session;
 
 struct owl_display {
@@ -31,7 +33,10 @@ struct owl_display {
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
+
+	owl_output *outputs[OWL_MAX_OUTPUTS];
 	int output_count;
+	owl_output *pointer_output;
 
 	struct wl_list windows;
 	int window_count;
@@ -113,6 +118,10 @@ struct owl_display {
 	int lock_surface_count;
 	bool locked;
 };
+
+void owl_output_init(owl_display *display);
+void owl_output_cleanup(owl_display *display);
+void owl_output_render_frame(owl_output *output);
 void owl_input_process_events(owl_display *display);
 
 bool owl_session_init(owl_display *display);
