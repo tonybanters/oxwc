@@ -31,6 +31,7 @@ owl = static_library(
   'owl',
   files(
     'lib/owl/src/owl.c',
+    'lib/owl/src/render.c',
     'lib/owl/src/session.c',
   ),
   include_directories: owl_inc,

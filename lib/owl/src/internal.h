@@ -124,6 +124,9 @@ void owl_output_cleanup(owl_display *display);
 void owl_output_render_frame(owl_output *output);
 void owl_input_process_events(owl_display *display);
 
+void owl_render_init(owl_display *display);
+void owl_render_cleanup(owl_display *display);
+
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);
 int owl_session_open_device(owl_display *display, const char *path);

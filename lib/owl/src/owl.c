@@ -427,6 +427,7 @@ owl_display *owl_display_create(void) {
 	}
 
 	owl_output_init(display);
+	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
@@ -444,6 +445,7 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+	owl_render_cleanup(display);
 	owl_output_cleanup(display);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);
