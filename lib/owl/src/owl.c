@@ -38,6 +38,78 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static owl_output *create_output(
+        owl_display *display,
+        drmModeConnector *connector,
+        drmModeCrtc *crtc
+    ) {
+	owl_output *output = calloc(1, sizeof(owl_output));
+	if (!output) return NULL;
+
+	output->display = display;
+	output->drm_connector_id = connector->connector_id;
+	output->drm_crtc_id = crtc->crtc_id;
+	memcpy(output->drm_mode, &connector->modes[0], sizeof(drmModeModeInfo));
+	output->scale = 1.0f;
+	output->x = 0;
+	output->y = 0;
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *other = display->outputs[i];
+		if (other->x + other->width > output->x) output->x = other->x + other->width;
+	}
+
+	const char *connector_types[] = {
+		"Unknown", "VGA", "DVI-I", "DVI-D", "DVI-A", "Composite", "SVIDEO",
+		"LVDS", "Component", "DIN", "DP", "HDMI-A", "HDMI-B",
+		"TV", "eDP", "Virtual", "DSI", "DPI"
+	};
+
+	const char *type_name = "Unknown";
+	if (connector->connector_type < sizeof(connector_types) / sizeof(connector_types[0])) {
+		type_name = connector_types[connector->connector_type];
+	}
+
+	char name_buffer[64];
+	snprintf(name_buffer, sizeof(name_buffer), "%s-%d", type_name, connector->connector_type_id);
+	output->name = strdup(name_buffer);
+
+	if (!output->gbm_surface) {
+		free(output);
+		return NULL;
+	}
+
+	output->egl_surface = eglCreateWindowSurface(display->egl_display, display->egl_config,
+		(EGLNativeWindowType)output->gbm_surface, NULL);
+
+	if (output->egl_surface == EGL_NO_SURFACE) {
+		gbm_surface_destroy(output->gbm_surface);
+		free(output);
+		return NULL;
+	}
+
+	if (!output->wl_output_global) {
+		eglDestroySurface(display->egl_display, output->egl_surface);
+		gbm_surface_destroy(output->gbm_surface);
+		free(output);
+		return NULL;
+	}
+
+	fprintf(stderr, "owl: output %s: %dx%d\n", output->name, output->width, output->height);
+	return output;
+}
+
+static void destroy_output(owl_output *output) {
+	if (!output) return;
+
+	if (output->wl_output_global) wl_global_destroy(output->wl_output_global);
+	if (output->current_bo) gbm_surface_release_buffer(output->gbm_surface, output->current_bo);
+	if (output->egl_surface) eglDestroySurface(output->display->egl_display, output->egl_surface);
+	if (output->gbm_surface) gbm_surface_destroy(output->gbm_surface);
+
+	free(output->name);
+	free(output);
+}
+
 static owl_output *find_output_for_connector(owl_display *display, uint32_t connector_id) {
 	for (int i = 0; i < display->output_count; i++) {
 		if (display->outputs[i] && display->outputs[i]->drm_connector_id == connector_id) {
@@ -45,6 +117,73 @@ static owl_output *find_output_for_connector(owl_display *display, uint32_t conn
 		}
 	}
 	return NULL;
+}
+
+static bool crtc_in_use(owl_display *display, uint32_t crtc_id) {
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i] && display->outputs[i]->drm_crtc_id == crtc_id) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void setup_connector(
+        owl_display *display,
+        drmModeRes *resources,
+        drmModeConnector *connector
+    ) {
+	drmModeEncoder *encoder = NULL;
+	if (connector->encoder_id) {
+		encoder = drmModeGetEncoder(display->drm_fd, connector->encoder_id);
+	}
+	if (!encoder) {
+		for (int ei = 0; ei < connector->count_encoders; ei++) {
+			encoder = drmModeGetEncoder(display->drm_fd, connector->encoders[ei]);
+			if (encoder) break;
+		}
+	}
+	if (!encoder) return;
+
+	drmModeCrtc *crtc = NULL;
+	if (encoder->crtc_id && !crtc_in_use(display, encoder->crtc_id)) {
+		crtc = drmModeGetCrtc(display->drm_fd, encoder->crtc_id);
+	}
+	if (!crtc) {
+		for (int ci = 0; ci < resources->count_crtcs; ci++) {
+			if ((encoder->possible_crtcs & (1 << ci)) &&
+			    !crtc_in_use(display, resources->crtcs[ci])) {
+				crtc = drmModeGetCrtc(display->drm_fd, resources->crtcs[ci]);
+				if (crtc) break;
+			}
+		}
+	}
+	if (!crtc) {
+		drmModeFreeEncoder(encoder);
+		return;
+	}
+
+	if (!crtc->mode_valid) {
+		drmModeSetCrtc(display->drm_fd, crtc->crtc_id, -1, 0, 0,
+		               &connector->connector_id, 1, &connector->modes[0]);
+		uint32_t crtc_id = crtc->crtc_id;
+		drmModeFreeCrtc(crtc);
+		crtc = drmModeGetCrtc(display->drm_fd, crtc_id);
+		if (!crtc) {
+			drmModeFreeEncoder(encoder);
+			return;
+		}
+	}
+
+	if (display->output_count < OWL_MAX_OUTPUTS) {
+		owl_output *output = create_output(display, connector, crtc);
+		if (output) {
+			display->outputs[display->output_count++] = output;
+		}
+	}
+
+	drmModeFreeCrtc(crtc);
+	drmModeFreeEncoder(encoder);
 }
 
 /**
@@ -75,6 +214,7 @@ static void scan_connectors(owl_display *display) {
 			}
 		} else if (usable && !existing) {
 			int previous_count = display->output_count;
+			setup_connector(display, resources, connector);
 			if (display->output_count > previous_count) {
 				still_connected[display->output_count - 1] = true;
 			}
@@ -98,6 +238,7 @@ void owl_output_cleanup(owl_display *display) {
 	}
 
 	for (int i = 0; i < display->output_count; i++) {
+		destroy_output(display->outputs[i]);
 		display->outputs[i] = NULL;
 	}
 	display->output_count = 0;
