@@ -38,6 +38,14 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static void surface_state_init(owl_surface_state *state) {
+	memset(state, 0, sizeof(owl_surface_state));
+	wl_list_init(&state->frame_callbacks);
+}
+
+static void surface_state_cleanup(owl_surface_state *state) {
+}
+
 static void surface_destroy_handler(struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -60,6 +68,8 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 
 	wl_list_remove(&surface->link);
 	display->surface_count--;
+	surface_state_cleanup(&surface->pending);
+	surface_state_cleanup(&surface->current);
 	free(surface);
 }
 
@@ -67,8 +77,83 @@ static void surface_destroy(struct wl_client *client, struct wl_resource *resour
 	wl_resource_destroy(resource);
 }
 
+static void surface_attach(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *buffer_resource,
+        int32_t x,
+        int32_t y
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	if (!buffer_resource) {
+		surface->pending.buffer = NULL;
+	} else {
+		surface->pending.buffer = wl_resource_get_user_data(buffer_resource);
+	}
+	surface->pending.buffer_x = x;
+	surface->pending.buffer_y = y;
+	surface->pending.buffer_attached = true;
+}
+
+static void surface_damage(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	surface->pending.damage_x = x;
+	surface->pending.damage_y = y;
+	surface->pending.damage_width = width;
+	surface->pending.damage_height = height;
+	surface->pending.has_damage = true;
+}
+
+static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	if (surface->pending.buffer_attached) {
+		surface->current.buffer = surface->pending.buffer;
+		surface->current.buffer_x = surface->pending.buffer_x;
+		surface->current.buffer_y = surface->pending.buffer_y;
+		surface->pending.buffer_attached = false;
+	}
+
+	if (surface->pending.has_damage) {
+		surface->current.damage_x = surface->pending.damage_x;
+		surface->current.damage_y = surface->pending.damage_y;
+		surface->current.damage_width = surface->pending.damage_width;
+		surface->current.damage_height = surface->pending.damage_height;
+		surface->current.has_damage = true;
+		surface->pending.has_damage = false;
+	}
+
+	wl_list_insert_list(&surface->current.frame_callbacks, &surface->pending.frame_callbacks);
+	wl_list_init(&surface->pending.frame_callbacks);
+
+	if (surface->current.buffer) {
+		static int pixel_debug = -1;
+		if (pixel_debug == -1) pixel_debug = getenv("OWL_DEBUG_PIXELS") != NULL;
+		surface->has_content = true;
+
+		for (int i = 0; i < surface->display->output_count; i++) {
+			owl_render_frame(surface->display, surface->display->outputs[i]);
+		}
+	}
+}
+
 static const struct wl_surface_interface surface_interface = {
 	.destroy = surface_destroy,
+	.attach = surface_attach,
+	.damage = surface_damage,
+	.commit = surface_commit,
 };
 
 static void compositor_create_surface(
@@ -85,6 +170,8 @@ static void compositor_create_surface(
 	}
 
 	surface->display = display;
+	surface_state_init(&surface->pending);
+	surface_state_init(&surface->current);
 	wl_list_init(&surface->children);
 	wl_list_init(&surface->input_region);
 

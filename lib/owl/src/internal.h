@@ -11,9 +11,24 @@
 
 typedef struct owl_session owl_session;
 
+typedef struct owl_surface_state {
+	void *buffer;
+	int32_t buffer_x;
+	int32_t buffer_y;
+	bool buffer_attached;
+	struct wl_list frame_callbacks;
+	int32_t damage_x;
+	int32_t damage_y;
+	int32_t damage_width;
+	int32_t damage_height;
+	bool has_damage;
+} owl_surface_state;
+
 typedef struct owl_surface {
 	owl_display *display;
 	struct wl_resource *resource;
+	owl_surface_state pending;
+	owl_surface_state current;
 	uint32_t texture_id;
 	int32_t texture_width;
 	int32_t texture_height;
