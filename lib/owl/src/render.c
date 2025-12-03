@@ -292,6 +292,11 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     glUseProgram(shader_program);
     glUniform2f(uniform_screen_size, (float)output->width, (float)output->height);
 
+    if (display->cursor_surface && display->cursor_surface->has_content) {
+        int cursor_x = (int)display->pointer_x - display->cursor_hotspot_x;
+        int cursor_y = (int)display->pointer_y - display->cursor_hotspot_y;
+    }
+
     glDisable(GL_BLEND);
 
     bool has_pending_screencopy = false;

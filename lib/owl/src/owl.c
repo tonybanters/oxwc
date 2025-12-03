@@ -38,6 +38,126 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static void surface_destroy_handler(struct wl_resource *resource) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	owl_display *display = surface->display;
+	if (surface->subsurface_resource) wl_resource_set_user_data(surface->subsurface_resource, NULL);
+
+	if (surface->parent) {
+		wl_list_remove(&surface->child_link);
+		surface->parent = NULL;
+	}
+	owl_surface *child, *child_tmp;
+
+	if (display->cursor_surface == surface)
+		display->cursor_surface = NULL;
+	if (display->keyboard_focus == surface)
+		display->keyboard_focus = NULL;
+	if (display->pointer_focus == surface)
+		display->pointer_focus = NULL;
+
+	wl_list_remove(&surface->link);
+	display->surface_count--;
+	free(surface);
+}
+
+static void surface_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct wl_surface_interface surface_interface = {
+	.destroy = surface_destroy,
+};
+
+static void compositor_create_surface(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_surface *surface = calloc(1, sizeof(owl_surface));
+	if (!surface) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	surface->display = display;
+	wl_list_init(&surface->children);
+	wl_list_init(&surface->input_region);
+
+	uint32_t version = wl_resource_get_version(resource);
+	surface->resource = wl_resource_create(client, &wl_surface_interface, version, id);
+	if (!surface->resource) {
+		free(surface);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(surface->resource, &surface_interface, surface, surface_destroy_handler);
+	wl_list_insert(&display->surfaces, &surface->link);
+	display->surface_count++;
+}
+
+static const struct wl_compositor_interface compositor_interface = {
+	.create_surface = compositor_create_surface,
+};
+
+static void compositor_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 6 ? version : 6;
+
+	struct wl_resource *resource = wl_resource_create(client, &wl_compositor_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &compositor_interface, display, NULL);
+}
+
+void owl_surface_init(owl_display *display) {
+	wl_list_init(&display->surfaces);
+
+	display->compositor_global = wl_global_create(display->wayland_display,
+		&wl_compositor_interface, 6, display, compositor_bind);
+}
+
+void owl_surface_cleanup(owl_display *display) {
+	owl_surface *surface, *tmp;
+	wl_list_for_each_safe(surface, tmp, &display->surfaces, link) {
+		wl_resource_destroy(surface->resource);
+	}
+
+	if (display->data_device_manager_global) {
+		wl_global_destroy(display->data_device_manager_global);
+		display->data_device_manager_global = NULL;
+	}
+	if (display->subcompositor_global) {
+		wl_global_destroy(display->subcompositor_global);
+		display->subcompositor_global = NULL;
+	}
+	if (display->shm_global) {
+		wl_global_destroy(display->shm_global);
+		display->shm_global = NULL;
+	}
+	if (display->compositor_global) {
+		wl_global_destroy(display->compositor_global);
+		display->compositor_global = NULL;
+	}
+}
+
+owl_surface *owl_surface_from_resource(struct wl_resource *resource) {
+	if (!resource) return NULL;
+	return wl_resource_get_user_data(resource);
+}
+
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display) {
 	return display ? display->event_loop : NULL;
 }
@@ -265,6 +385,7 @@ owl_output **owl_display_get_outputs(owl_display *display, int *count) {
 }
 
 static void client_destroyed(struct wl_listener *listener, void *data) {
+	wl_list_remove(&listener->link);
 	free(listener);
 }
 
@@ -473,6 +594,7 @@ owl_display *owl_display_create(void) {
 		WL_EVENT_READABLE, handle_drm_event, display);
 
 	owl_output_init(display);
+	owl_surface_init(display);
 	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -492,6 +614,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
+	owl_surface_cleanup(display);
 	owl_output_cleanup(display);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);

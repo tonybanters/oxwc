@@ -11,6 +11,25 @@
 
 typedef struct owl_session owl_session;
 
+typedef struct owl_surface {
+	owl_display *display;
+	struct wl_resource *resource;
+	uint32_t texture_id;
+	int32_t texture_width;
+	int32_t texture_height;
+	bool has_content;
+	owl_output *output;
+	struct wl_list link;
+	struct owl_surface *parent;
+	struct wl_resource *subsurface_resource;
+	int32_t sub_x;
+	int32_t sub_y;
+	struct wl_list children;
+	struct wl_list child_link;
+	bool input_region_set;
+	struct wl_list input_region;
+} owl_surface;
+
 struct owl_display {
 	struct wl_display *wayland_display;
 	struct wl_event_loop *event_loop;
@@ -69,10 +88,14 @@ struct owl_display {
 	struct wl_global *seat_global;
 	struct wl_list keyboards;
 	struct wl_list pointers;
+	owl_surface *keyboard_focus;
+	owl_surface *pointer_focus;
 	double pointer_x;
 	double pointer_y;
 	int keymap_fd;
 	uint32_t keymap_size;
+
+	owl_surface *cursor_surface;
 	int32_t cursor_hotspot_x;
 	int32_t cursor_hotspot_y;
 	uint32_t cursor_shape;
@@ -127,6 +150,10 @@ void owl_input_process_events(owl_display *display);
 void owl_render_init(owl_display *display);
 void owl_render_cleanup(owl_display *display);
 void owl_render_frame(owl_display *display, owl_output *output);
+
+void owl_surface_init(owl_display *display);
+void owl_surface_cleanup(owl_display *display);
+owl_surface *owl_surface_from_resource(struct wl_resource *resource);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);
