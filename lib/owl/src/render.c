@@ -97,6 +97,10 @@ static GLint solid_uniform_rect_size = -1;
 static GLint solid_uniform_color = -1;
 
 static GLuint quad_vbo = 0;
+static int current_screen_width = 0;
+static int current_screen_height = 0;
+static int render_origin_x = 0;
+static int render_origin_y = 0;
 
 static float quad_vertices[] = {
     0.0f, 0.0f, 0.0f, 0.0f,
@@ -198,6 +202,40 @@ static bool init_shaders(void) {
     return true;
 }
 
+static uint32_t get_framebuffer_for_bo(owl_display *display, struct gbm_bo *bo) {
+    uint32_t *fb_id_ptr = gbm_bo_get_user_data(bo);
+    if (fb_id_ptr) {
+        return *fb_id_ptr;
+    }
+
+    uint32_t width = gbm_bo_get_width(bo);
+    uint32_t height = gbm_bo_get_height(bo);
+    uint32_t stride = gbm_bo_get_stride(bo);
+    uint32_t handle = gbm_bo_get_handle(bo).u32;
+
+    uint32_t *fb_id = malloc(sizeof(uint32_t));
+    if (!fb_id) {
+        return 0;
+    }
+
+    int result = drmModeAddFB(display->drm_fd, width, height, 24, 32, stride, handle, fb_id);
+    if (result) {
+        fprintf(stderr, "owl: failed to add framebuffer: %d\n", result);
+        free(fb_id);
+        return 0;
+    }
+
+    gbm_bo_set_user_data(bo, fb_id, NULL);
+
+    return *fb_id;
+}
+
+static uint32_t get_time_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
 void owl_render_init(owl_display *display) {
 
 	if (!init_shaders()) {
@@ -227,4 +265,89 @@ void owl_render_cleanup(owl_display *display) {
 		glDeleteProgram(solid_shader_program);
 		solid_shader_program = 0;
 	}
+}
+
+void owl_render_frame(owl_display *display, owl_output *output) {
+
+    if (output->page_flip_pending || output->powered_off) {
+        return;
+    }
+
+    if (!eglMakeCurrent(display->egl_display, output->egl_surface,
+                        output->egl_surface, display->egl_context)) {
+        fprintf(stderr, "owl: failed to make EGL context current\n");
+        return;
+    }
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    current_screen_width = output->width;
+    current_screen_height = output->height;
+    render_origin_x = output->x;
+    render_origin_y = output->y;
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    glUseProgram(shader_program);
+    glUniform2f(uniform_screen_size, (float)output->width, (float)output->height);
+
+    glDisable(GL_BLEND);
+
+    bool has_pending_screencopy = false;
+
+    if (has_pending_screencopy && !display->locked) {
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(shader_program);
+
+        glDisable(GL_BLEND);
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(shader_program);
+
+        glDisable(GL_BLEND);
+    }
+
+    if (!eglSwapBuffers(display->egl_display, output->egl_surface)) {
+        fprintf(stderr, "owl: failed to swap buffers\n");
+        return;
+    }
+
+    struct gbm_bo *bo = gbm_surface_lock_front_buffer(output->gbm_surface);
+    if (!bo) {
+        fprintf(stderr, "owl: failed to lock front buffer\n");
+        return;
+    }
+
+    uint32_t fb_id = get_framebuffer_for_bo(display, bo);
+    if (!fb_id) {
+        gbm_surface_release_buffer(output->gbm_surface, bo);
+        return;
+    }
+
+    if (!output->current_bo) {
+        int result = drmModeSetCrtc(display->drm_fd, output->drm_crtc_id, fb_id,
+                                    0, 0, &output->drm_connector_id, 1, (drmModeModeInfoPtr)output->drm_mode);
+        if (result) {
+            fprintf(stderr, "owl: failed to set CRTC: %d\n", result);
+            gbm_surface_release_buffer(output->gbm_surface, bo);
+            return;
+        }
+        output->current_bo = bo;
+        return;
+    }
+
+    int result = drmModePageFlip(display->drm_fd, output->drm_crtc_id, fb_id,
+                                  DRM_MODE_PAGE_FLIP_EVENT, output);
+    if (result) {
+        fprintf(stderr, "owl: page flip failed: %d\n", result);
+        gbm_surface_release_buffer(output->gbm_surface, bo);
+        return;
+    }
+
+    output->next_bo = bo;
+    output->page_flip_pending = true;
 }

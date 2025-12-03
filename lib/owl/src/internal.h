@@ -126,6 +126,7 @@ void owl_input_process_events(owl_display *display);
 
 void owl_render_init(owl_display *display);
 void owl_render_cleanup(owl_display *display);
+void owl_render_frame(owl_display *display, owl_output *output);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);

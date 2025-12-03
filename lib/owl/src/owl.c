@@ -38,6 +38,17 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+struct wl_event_loop *owl_display_get_event_loop(owl_display *display) {
+	return display ? display->event_loop : NULL;
+}
+
+void owl_display_request_frame(owl_display *display) {
+	if (!display) return;
+	for (int i = 0; i < display->output_count; i++) {
+		owl_render_frame(display, display->outputs[i]);
+	}
+}
+
 static owl_output *create_output(
         owl_display *display,
         drmModeConnector *connector,
@@ -365,6 +376,38 @@ static bool init_egl(owl_display *display) {
 	return true;
 }
 
+static void page_flip_handler(
+        int fd,
+        unsigned int sequence,
+        unsigned int tv_sec,
+        unsigned int tv_usec,
+        void *user_data
+    ) {
+	owl_output *output = user_data;
+
+	if (output && output->page_flip_pending) {
+		output->page_flip_pending = false;
+		if (output->current_bo) {
+			gbm_surface_release_buffer(output->gbm_surface, output->current_bo);
+		}
+		output->current_bo = output->next_bo;
+		output->next_bo = NULL;
+
+		if (output->display) {
+			owl_render_frame(output->display, output);
+		}
+	}
+}
+
+static int handle_drm_event(int fd, uint32_t mask, void *data) {
+	drmEventContext event_context = {
+		.version = 2,
+		.page_flip_handler = page_flip_handler,
+	};
+	drmHandleEvent(fd, &event_context);
+	return 0;
+}
+
 owl_display *owl_display_create(void) {
 	owl_display *display = calloc(1, sizeof(owl_display));
 	if (!display) return NULL;
@@ -426,6 +469,9 @@ owl_display *owl_display_create(void) {
 		return NULL;
 	}
 
+	display->drm_event_source = wl_event_loop_add_fd(display->event_loop, display->drm_fd,
+		WL_EVENT_READABLE, handle_drm_event, display);
+
 	owl_output_init(display);
 	owl_render_init(display);
 
@@ -464,6 +510,10 @@ void owl_display_run(owl_display *display) {
 	if (!display) return;
 
 	display->running = true;
+
+	for (int i = 0; i < display->output_count; i++) {
+		owl_render_frame(display, display->outputs[i]);
+	}
 
 	while (display->running) {
 		wl_display_flush_clients(display->wayland_display);
