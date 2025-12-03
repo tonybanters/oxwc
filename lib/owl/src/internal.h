@@ -26,6 +26,17 @@ typedef struct owl_shm_pool {
 	int ref_count;
 } owl_shm_pool;
 
+typedef struct owl_shm_buffer {
+	struct wl_resource *resource;
+	owl_shm_pool *pool;
+	int32_t offset;
+	int32_t width;
+	int32_t height;
+	int32_t stride;
+	uint32_t format;
+	bool busy;
+} owl_shm_buffer;
+
 typedef struct owl_surface_state {
 	owl_buffer_type buffer_type;
 	void *buffer;

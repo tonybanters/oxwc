@@ -21,6 +21,7 @@ struct wl_event_source;
 
 typedef struct owl_surface owl_surface;
 typedef struct owl_shm_pool owl_shm_pool;
+typedef struct owl_shm_buffer owl_shm_buffer;
 typedef struct owl_display owl_display;
 
 typedef struct owl_output {

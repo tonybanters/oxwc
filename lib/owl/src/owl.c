@@ -53,6 +53,76 @@ static void shm_pool_destroy_handler(struct wl_resource *resource) {
 	shm_pool_unref(pool);
 }
 
+static void shm_buffer_destroy_handler(struct wl_resource *resource) {
+	owl_shm_buffer *buffer = wl_resource_get_user_data(resource);
+	if (!buffer) return;
+
+	if (buffer->pool) shm_pool_unref(buffer->pool);
+	free(buffer);
+}
+
+static void shm_buffer_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct wl_buffer_interface buffer_interface = {
+	.destroy = shm_buffer_destroy,
+};
+
+static void shm_pool_create_buffer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        int32_t offset,
+        int32_t width,
+        int32_t height,
+        int32_t stride,
+        uint32_t format
+    ) {
+	owl_shm_pool *pool = wl_resource_get_user_data(resource);
+	if (!pool) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD, "invalid pool");
+		return;
+	}
+
+	if (offset + stride * height > pool->size) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE, "buffer extends past pool");
+		return;
+	}
+
+	if (format != WL_SHM_FORMAT_ARGB8888 && format != WL_SHM_FORMAT_XRGB8888 &&
+	    format != WL_SHM_FORMAT_ABGR8888 && format != WL_SHM_FORMAT_XBGR8888) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FORMAT, "unsupported format");
+		return;
+	}
+
+	owl_shm_buffer *buffer = calloc(1, sizeof(owl_shm_buffer));
+	if (!buffer) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	buffer->pool = pool;
+	buffer->offset = offset;
+	buffer->width = width;
+	buffer->height = height;
+	buffer->stride = stride;
+	buffer->format = format;
+	buffer->busy = false;
+
+	pool->ref_count++;
+
+	buffer->resource = wl_resource_create(client, &wl_buffer_interface, 1, id);
+	if (!buffer->resource) {
+		pool->ref_count--;
+		free(buffer);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(buffer->resource, &buffer_interface, buffer, shm_buffer_destroy_handler);
+}
+
 static void shm_pool_destroy(struct wl_client *client, struct wl_resource *resource) {
 	owl_shm_pool *pool = wl_resource_get_user_data(resource);
 	if (pool) pool->resource = NULL;
@@ -79,6 +149,7 @@ static void shm_pool_resize(struct wl_client *client, struct wl_resource *resour
 }
 
 static const struct wl_shm_pool_interface shm_pool_interface = {
+	.create_buffer = shm_pool_create_buffer,
 	.destroy = shm_pool_destroy,
 	.resize = shm_pool_resize,
 };
@@ -208,6 +279,9 @@ static void surface_attach(
 	if (!buffer_resource) {
 		surface->pending.buffer = NULL;
 		surface->pending.buffer_type = OWL_BUFFER_SHM;
+	} else if (wl_resource_instance_of(buffer_resource, &wl_buffer_interface, &buffer_interface)) {
+		surface->pending.buffer = wl_resource_get_user_data(buffer_resource);
+		surface->pending.buffer_type = OWL_BUFFER_SHM;
 	} else {
 		surface->pending.buffer = wl_resource_get_user_data(buffer_resource);
 		surface->pending.buffer_type = OWL_BUFFER_DMABUF;
@@ -264,6 +338,20 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 		if (pixel_debug == -1) pixel_debug = getenv("OWL_DEBUG_PIXELS") != NULL;
 		if (pixel_debug && surface->current.buffer_type == OWL_BUFFER_SHM) {
 			static int sampled = 0;
+			owl_shm_buffer *sample_buffer = surface->current.buffer;
+			if (sampled < 60 && sample_buffer->pool && sample_buffer->pool->data) {
+				sampled++;
+				uint8_t *pixels = (uint8_t *)sample_buffer->pool->data + sample_buffer->offset;
+				int cx = sample_buffer->width / 2;
+				int cy = sample_buffer->height / 2;
+				uint8_t *center = pixels + cy * sample_buffer->stride + cx * 4;
+				uint8_t *corner = pixels + 4 * sample_buffer->stride + 4 * 4;
+				fprintf(stderr, "owl: pixels surface=%p %dx%d fmt=0x%x center=%02x%02x%02x%02x corner=%02x%02x%02x%02x\n",
+				        (void *)surface, sample_buffer->width, sample_buffer->height,
+				        sample_buffer->format,
+				        center[0], center[1], center[2], center[3],
+				        corner[0], corner[1], corner[2], corner[3]);
+			}
 		}
 		surface->has_content = true;
 
