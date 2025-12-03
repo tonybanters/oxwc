@@ -9,9 +9,25 @@
 
 #define OWL_MAX_OUTPUTS 8
 
+typedef enum owl_buffer_type {
+	OWL_BUFFER_SHM,
+	OWL_BUFFER_DMABUF,
+} owl_buffer_type;
+
 typedef struct owl_session owl_session;
 
+
+typedef struct owl_shm_pool {
+	owl_display *display;
+	struct wl_resource *resource;
+	int fd;
+	void *data;
+	int32_t size;
+	int ref_count;
+} owl_shm_pool;
+
 typedef struct owl_surface_state {
+	owl_buffer_type buffer_type;
 	void *buffer;
 	int32_t buffer_x;
 	int32_t buffer_y;

@@ -38,6 +38,124 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static void shm_pool_unref(owl_shm_pool *pool) {
+	if (--pool->ref_count > 0) return;
+	if (pool->data) munmap(pool->data, pool->size);
+	if (pool->fd >= 0) close(pool->fd);
+	free(pool);
+}
+
+static void shm_pool_destroy_handler(struct wl_resource *resource) {
+	owl_shm_pool *pool = wl_resource_get_user_data(resource);
+	if (!pool) return;
+
+	pool->resource = NULL;
+	shm_pool_unref(pool);
+}
+
+static void shm_pool_destroy(struct wl_client *client, struct wl_resource *resource) {
+	owl_shm_pool *pool = wl_resource_get_user_data(resource);
+	if (pool) pool->resource = NULL;
+	wl_resource_destroy(resource);
+}
+
+static void shm_pool_resize(struct wl_client *client, struct wl_resource *resource, int32_t size) {
+	owl_shm_pool *pool = wl_resource_get_user_data(resource);
+	if (!pool) return;
+
+	if (size < pool->size) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD, "cannot shrink pool");
+		return;
+	}
+
+	void *new_data = mremap(pool->data, pool->size, size, MREMAP_MAYMOVE);
+	if (new_data == MAP_FAILED) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD, "failed to resize pool");
+		return;
+	}
+
+	pool->data = new_data;
+	pool->size = size;
+}
+
+static const struct wl_shm_pool_interface shm_pool_interface = {
+	.destroy = shm_pool_destroy,
+	.resize = shm_pool_resize,
+};
+
+static void shm_create_pool(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        int32_t fd,
+        int32_t size
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	if (size <= 0) {
+		close(fd);
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD, "invalid pool size");
+		return;
+	}
+
+	owl_shm_pool *pool = calloc(1, sizeof(owl_shm_pool));
+	if (!pool) {
+		close(fd);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	pool->display = display;
+	pool->fd = fd;
+	pool->size = size;
+	pool->ref_count = 1;
+
+	pool->data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (pool->data == MAP_FAILED) {
+		close(fd);
+		free(pool);
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_FD, "failed to mmap pool");
+		return;
+	}
+
+	pool->resource = wl_resource_create(client, &wl_shm_pool_interface, 1, id);
+	if (!pool->resource) {
+		munmap(pool->data, size);
+		close(fd);
+		free(pool);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(pool->resource, &shm_pool_interface, pool, shm_pool_destroy_handler);
+}
+
+static const struct wl_shm_interface shm_interface = {
+	.create_pool = shm_create_pool,
+};
+
+static void shm_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+
+	struct wl_resource *resource = wl_resource_create(client, &wl_shm_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(resource, &shm_interface, display, NULL);
+	wl_shm_send_format(resource, WL_SHM_FORMAT_ARGB8888);
+	wl_shm_send_format(resource, WL_SHM_FORMAT_XRGB8888);
+	wl_shm_send_format(resource, WL_SHM_FORMAT_ABGR8888);
+	wl_shm_send_format(resource, WL_SHM_FORMAT_XBGR8888);
+	wl_shm_send_format(resource, WL_SHM_FORMAT_XRGB8888);
+}
+
 static void surface_state_init(owl_surface_state *state) {
 	memset(state, 0, sizeof(owl_surface_state));
 	wl_list_init(&state->frame_callbacks);
@@ -89,8 +207,10 @@ static void surface_attach(
 
 	if (!buffer_resource) {
 		surface->pending.buffer = NULL;
+		surface->pending.buffer_type = OWL_BUFFER_SHM;
 	} else {
 		surface->pending.buffer = wl_resource_get_user_data(buffer_resource);
+		surface->pending.buffer_type = OWL_BUFFER_DMABUF;
 	}
 	surface->pending.buffer_x = x;
 	surface->pending.buffer_y = y;
@@ -121,6 +241,7 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 
 	if (surface->pending.buffer_attached) {
 		surface->current.buffer = surface->pending.buffer;
+		surface->current.buffer_type = surface->pending.buffer_type;
 		surface->current.buffer_x = surface->pending.buffer_x;
 		surface->current.buffer_y = surface->pending.buffer_y;
 		surface->pending.buffer_attached = false;
@@ -141,6 +262,9 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 	if (surface->current.buffer) {
 		static int pixel_debug = -1;
 		if (pixel_debug == -1) pixel_debug = getenv("OWL_DEBUG_PIXELS") != NULL;
+		if (pixel_debug && surface->current.buffer_type == OWL_BUFFER_SHM) {
+			static int sampled = 0;
+		}
 		surface->has_content = true;
 
 		for (int i = 0; i < surface->display->output_count; i++) {
@@ -214,6 +338,9 @@ void owl_surface_init(owl_display *display) {
 
 	display->compositor_global = wl_global_create(display->wayland_display,
 		&wl_compositor_interface, 6, display, compositor_bind);
+
+	display->shm_global = wl_global_create(display->wayland_display,
+		&wl_shm_interface, 1, display, shm_bind);
 }
 
 void owl_surface_cleanup(owl_display *display) {
