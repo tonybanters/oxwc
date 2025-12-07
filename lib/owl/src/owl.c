@@ -409,6 +409,32 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 	}
 }
 
+static void surface_set_buffer_transform(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t transform
+    ) {
+}
+
+static void surface_damage_buffer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	surface_damage(client, resource, x, y, width, height);
+}
+
+static void surface_offset(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y
+    ) {
+}
+
 static const struct wl_surface_interface surface_interface = {
 	.destroy = surface_destroy,
 	.attach = surface_attach,
@@ -416,6 +442,9 @@ static const struct wl_surface_interface surface_interface = {
 	.frame = surface_frame,
 	.set_opaque_region = surface_set_opaque_region,
 	.commit = surface_commit,
+	.set_buffer_transform = surface_set_buffer_transform,
+	.damage_buffer = surface_damage_buffer,
+	.offset = surface_offset,
 };
 
 static void compositor_create_surface(
