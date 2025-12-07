@@ -85,6 +85,11 @@ static void shm_pool_create_buffer(
 		return;
 	}
 
+	if (offset < 0 || width <= 0 || height <= 0 || stride < width * 4) {
+		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE, "invalid buffer parameters");
+		return;
+	}
+
 	if (offset + stride * height > pool->size) {
 		wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE, "buffer extends past pool");
 		return;
