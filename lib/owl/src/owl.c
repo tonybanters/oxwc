@@ -245,6 +245,10 @@ static void surface_state_cleanup(owl_surface_state *state) {
 	}
 }
 
+typedef struct owl_region {
+	struct wl_list ops;
+} owl_region;
+
 static void surface_destroy_handler(struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -344,6 +348,13 @@ static void surface_frame(
 	wl_list_insert(surface->pending.frame_callbacks.prev, &callback->link);
 }
 
+static void surface_set_opaque_region(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *region
+    ) {
+}
+
 static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -403,6 +414,7 @@ static const struct wl_surface_interface surface_interface = {
 	.attach = surface_attach,
 	.damage = surface_damage,
 	.frame = surface_frame,
+	.set_opaque_region = surface_set_opaque_region,
 	.commit = surface_commit,
 };
 
@@ -438,8 +450,69 @@ static void compositor_create_surface(
 	display->surface_count++;
 }
 
+static void region_destroy_handler(struct wl_resource *resource) {
+	owl_region *region = wl_resource_get_user_data(resource);
+	if (!region) return;
+	free(region);
+}
+
+static void region_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void region_add(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_region *region = wl_resource_get_user_data(resource);
+	if (!region) return;
+}
+
+static void region_subtract(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_region *region = wl_resource_get_user_data(resource);
+	if (!region) return;
+}
+
+static const struct wl_region_interface region_interface = {
+	.destroy = region_destroy,
+	.add = region_add,
+};
+
+static void compositor_create_region(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_region *region = calloc(1, sizeof(owl_region));
+	if (!region) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+	wl_list_init(&region->ops);
+
+	struct wl_resource *region_resource = wl_resource_create(client, &wl_region_interface, 1, id);
+	if (!region_resource) {
+		free(region);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+	wl_resource_set_implementation(region_resource, &region_interface, region, region_destroy_handler);
+}
+
 static const struct wl_compositor_interface compositor_interface = {
 	.create_surface = compositor_create_surface,
+	.create_region = compositor_create_region,
 };
 
 static void compositor_bind(
