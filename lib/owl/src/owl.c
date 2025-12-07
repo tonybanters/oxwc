@@ -238,6 +238,11 @@ static void surface_state_init(owl_surface_state *state) {
 }
 
 static void surface_state_cleanup(owl_surface_state *state) {
+	owl_frame_callback *callback, *tmp;
+	wl_list_for_each_safe(callback, tmp, &state->frame_callbacks, link) {
+		wl_list_remove(&callback->link);
+		free(callback);
+	}
 }
 
 static void surface_destroy_handler(struct wl_resource *resource) {
@@ -314,6 +319,31 @@ static void surface_damage(
 	surface->pending.has_damage = true;
 }
 
+static void surface_frame(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t callback_id
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	owl_frame_callback *callback = calloc(1, sizeof(owl_frame_callback));
+	if (!callback) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	callback->resource = wl_resource_create(client, &wl_callback_interface, 1, callback_id);
+	if (!callback->resource) {
+		free(callback);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(callback->resource, NULL, callback, NULL);
+	wl_list_insert(surface->pending.frame_callbacks.prev, &callback->link);
+}
+
 static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -372,6 +402,7 @@ static const struct wl_surface_interface surface_interface = {
 	.destroy = surface_destroy,
 	.attach = surface_attach,
 	.damage = surface_damage,
+	.frame = surface_frame,
 	.commit = surface_commit,
 };
 
@@ -465,6 +496,19 @@ void owl_surface_cleanup(owl_display *display) {
 owl_surface *owl_surface_from_resource(struct wl_resource *resource) {
 	if (!resource) return NULL;
 	return wl_resource_get_user_data(resource);
+}
+
+void owl_surface_send_frame_done(owl_display *display, uint32_t time) {
+	owl_surface *surface;
+	wl_list_for_each(surface, &display->surfaces, link) {
+		owl_frame_callback *callback, *tmp;
+		wl_list_for_each_safe(callback, tmp, &surface->current.frame_callbacks, link) {
+			wl_callback_send_done(callback->resource, time);
+			wl_resource_destroy(callback->resource);
+			wl_list_remove(&callback->link);
+			free(callback);
+		}
+	}
 }
 
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display) {

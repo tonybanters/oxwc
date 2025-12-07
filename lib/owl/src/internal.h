@@ -72,6 +72,11 @@ typedef struct owl_surface {
 	struct wl_list input_region;
 } owl_surface;
 
+typedef struct owl_frame_callback {
+	struct wl_resource *resource;
+	struct wl_list link;
+} owl_frame_callback;
+
 struct owl_display {
 	struct wl_display *wayland_display;
 	struct wl_event_loop *event_loop;
@@ -196,6 +201,7 @@ void owl_render_frame(owl_display *display, owl_output *output);
 void owl_surface_init(owl_display *display);
 void owl_surface_cleanup(owl_display *display);
 owl_surface *owl_surface_from_resource(struct wl_resource *resource);
+void owl_surface_send_frame_done(owl_display *display, uint32_t time);
 
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
 void owl_render_surface(

@@ -414,6 +414,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
             return;
         }
         output->current_bo = bo;
+
+        owl_surface_send_frame_done(display, get_time_ms());
         return;
     }
 
@@ -427,4 +429,6 @@ void owl_render_frame(owl_display *display, owl_output *output) {
 
     output->next_bo = bo;
     output->page_flip_pending = true;
+
+    owl_surface_send_frame_done(display, get_time_ms());
 }
