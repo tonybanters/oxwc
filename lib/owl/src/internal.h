@@ -197,6 +197,14 @@ void owl_surface_init(owl_display *display);
 void owl_surface_cleanup(owl_display *display);
 owl_surface *owl_surface_from_resource(struct wl_resource *resource);
 
+uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
+void owl_render_surface(
+        owl_display *display,
+        owl_surface *surface,
+        int x,
+        int y
+    );
+
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);
 int owl_session_open_device(owl_display *display, const char *path);

@@ -358,6 +358,8 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 				        corner[0], corner[1], corner[2], corner[3]);
 			}
 		}
+
+		owl_render_upload_texture(surface->display, surface);
 		surface->has_content = true;
 
 		for (int i = 0; i < surface->display->output_count; i++) {

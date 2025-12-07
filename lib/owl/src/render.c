@@ -15,6 +15,14 @@
 #include <xf86drmMode.h>
 #include <wayland-server-protocol.h>
 
+#ifndef GL_BGRA_EXT
+#define GL_BGRA_EXT 0x80E1
+#endif
+
+#ifndef GL_UNPACK_ROW_LENGTH_EXT
+#define GL_UNPACK_ROW_LENGTH_EXT 0x0CF2
+#endif
+
 #ifndef GL_OES_EGL_image
 #define GL_OES_EGL_image 1
 typedef void *GLeglImageOES;
@@ -267,6 +275,69 @@ void owl_render_cleanup(owl_display *display) {
 	}
 }
 
+uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
+	if (!surface || !surface->current.buffer)
+		return 0;
+
+	if (surface->current.buffer_type == OWL_BUFFER_DMABUF) {
+		surface->current.buffer = NULL;
+		return surface->texture_id;
+	}
+	if (surface->texture_id == 0)
+		glGenTextures(1, &surface->texture_id);
+
+	glBindTexture(GL_TEXTURE_2D, surface->texture_id);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
+
+	GLenum err = glGetError();
+	if (err != GL_NO_ERROR) {
+		fprintf(stderr, "owl: shm texture upload failed: 0x%x\n", err);
+	}
+
+	glBindTexture(GL_TEXTURE_2D, 0);
+	surface->current.buffer = NULL;
+
+	return surface->texture_id;
+}
+
+void owl_render_surface(
+        owl_display *display,
+        owl_surface *surface,
+        int x,
+        int y
+    ) {
+	if (!surface || surface->texture_id == 0)
+		return;
+
+	glUseProgram(shader_program);
+
+	int width, height;
+	float src_x = 0.0f, src_y = 0.0f;
+	float src_w = 1.0f, src_h = 1.0f;
+	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, surface->texture_id);
+	glUniform1i(uniform_texture, 0);
+
+	glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+	glEnableVertexAttribArray(attr_position);
+	glEnableVertexAttribArray(attr_texcoord);
+	glVertexAttribPointer(attr_position, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+	glVertexAttribPointer(attr_texcoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float)));
+
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glDisableVertexAttribArray(attr_position);
+	glDisableVertexAttribArray(attr_texcoord);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void owl_render_frame(owl_display *display, owl_output *output) {
 
     if (output->page_flip_pending || output->powered_off) {
@@ -295,6 +366,7 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     if (display->cursor_surface && display->cursor_surface->has_content) {
         int cursor_x = (int)display->pointer_x - display->cursor_hotspot_x;
         int cursor_y = (int)display->pointer_y - display->cursor_hotspot_y;
+        owl_render_surface(display, display->cursor_surface, cursor_x, cursor_y);
     }
 
     glDisable(GL_BLEND);
