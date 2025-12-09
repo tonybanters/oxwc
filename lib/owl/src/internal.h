@@ -9,6 +9,7 @@
 
 #define OWL_MAX_OUTPUTS 8
 #define OWL_MAX_WINDOWS 64
+#define OWL_MAX_CALLBACKS 8
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
@@ -78,6 +79,11 @@ typedef struct owl_frame_callback {
 	struct wl_list link;
 } owl_frame_callback;
 
+typedef struct {
+	owl_window_callback callback;
+	void *data;
+} window_callback_entry;
+
 struct owl_display {
 	struct wl_display *wayland_display;
 	struct wl_event_loop *event_loop;
@@ -115,6 +121,8 @@ struct owl_display {
 	struct wl_global *shm_global;
 	struct wl_global *subcompositor_global;
 	struct wl_global *data_device_manager_global;
+
+	window_callback_entry window_callbacks[12][OWL_MAX_CALLBACKS];
 	int window_callback_count[12];
 	int input_callback_count[5];
 	int output_callback_count[3];
@@ -198,6 +206,8 @@ void owl_input_process_events(owl_display *display);
 void owl_render_init(owl_display *display);
 void owl_render_cleanup(owl_display *display);
 void owl_render_frame(owl_display *display, owl_output *output);
+
+void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window);
 
 void owl_surface_init(owl_display *display);
 void owl_surface_cleanup(owl_display *display);

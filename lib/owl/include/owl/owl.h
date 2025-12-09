@@ -19,6 +19,20 @@ struct xkb_keymap;
 struct xkb_state;
 struct wl_event_source;
 
+typedef enum {
+	OWL_WINDOW_EVENT_CREATE,
+	OWL_WINDOW_EVENT_DESTROY,
+	OWL_WINDOW_EVENT_MAP,
+	OWL_WINDOW_EVENT_UNMAP,
+	OWL_WINDOW_EVENT_FOCUS,
+	OWL_WINDOW_EVENT_UNFOCUS,
+	OWL_WINDOW_EVENT_FULLSCREEN,
+	OWL_WINDOW_EVENT_TITLE_CHANGE,
+	OWL_WINDOW_EVENT_REQUEST_MOVE,
+	OWL_WINDOW_EVENT_REQUEST_RESIZE,
+	OWL_WINDOW_EVENT_ACTIVATE_REQUEST,
+} owl_window_event;
+
 typedef struct owl_surface owl_surface;
 typedef struct owl_shm_pool owl_shm_pool;
 typedef struct owl_shm_buffer owl_shm_buffer;
@@ -77,6 +91,8 @@ typedef struct owl_window {
 	struct wl_list link;
 } owl_window;
 
+typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
+
 owl_display *owl_display_create(void);
 void owl_display_destroy(owl_display *display);
 void owl_display_run(owl_display *display);
@@ -86,5 +102,12 @@ owl_window **owl_display_get_windows(owl_display *display, int *count);
 owl_output **owl_display_get_outputs(owl_display *display, int *count);
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display);
 void owl_display_request_frame(owl_display *display);
+
+void owl_set_window_callback(
+        owl_display *display,
+        owl_window_event type,
+        owl_window_callback callback,
+        void *data
+    );
 
 #endif

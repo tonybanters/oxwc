@@ -41,6 +41,33 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+void owl_set_window_callback(
+        owl_display *display,
+        owl_window_event type,
+        owl_window_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
+
+	int count = display->window_callback_count[type];
+
+	display->window_callbacks[type][count].callback = callback;
+	display->window_callbacks[type][count].data = data;
+	display->window_callback_count[type]++;
+}
+
+void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
+	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
+
+	int count = display->window_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		window_callback_entry *entry = &display->window_callbacks[type][i];
+		if (entry->callback) {
+			entry->callback(display, window, entry->data);
+		}
+	}
+}
+
 static void shm_pool_unref(owl_shm_pool *pool) {
 	if (--pool->ref_count > 0) return;
 	if (pool->data) munmap(pool->data, pool->size);
@@ -786,6 +813,7 @@ static void xdg_surface_destroy_handler(struct wl_resource *resource) {
 
 	if (window->mapped) {
 		window->mapped = false;
+		owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_DESTROY, window);
 	}
 
 	if (window->xdg_toplevel_resource)
@@ -913,6 +941,9 @@ void owl_window_map(owl_window *window) {
 	if (!window || window->mapped) return;
 
 	window->mapped = true;
+	if (!window->override_redirect) {
+		owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_CREATE, window);
+	}
 
 	for (int i = 0; i < window->display->output_count; i++) {
 		owl_render_frame(window->display, window->display->outputs[i]);
