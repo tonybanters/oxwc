@@ -338,6 +338,15 @@ void owl_render_surface(
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+static void render_windows(owl_display *display, owl_output *output, bool fullscreen) {
+    owl_window *window;
+    wl_list_for_each_reverse(window, &display->windows, link) {
+        if (window->fullscreen != fullscreen) {
+            continue;
+        }
+    }
+}
+
 void owl_render_frame(owl_display *display, owl_output *output) {
 
     if (output->page_flip_pending || output->powered_off) {
