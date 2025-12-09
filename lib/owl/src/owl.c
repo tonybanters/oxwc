@@ -693,6 +693,41 @@ static void xdg_toplevel_destroy_handler(struct wl_resource *resource) {
 	window->xdg_toplevel_resource = NULL;
 }
 
+static void send_toplevel_configure(owl_window *window) {
+	struct wl_array states;
+	wl_array_init(&states);
+
+	if (window->focused) {
+		uint32_t *state = wl_array_add(&states, sizeof(uint32_t));
+		*state = XDG_TOPLEVEL_STATE_ACTIVATED;
+	}
+
+	if (window->fullscreen) {
+		uint32_t *state = wl_array_add(&states, sizeof(uint32_t));
+		*state = XDG_TOPLEVEL_STATE_FULLSCREEN;
+	}
+
+	if (window->tiled) {
+		uint32_t *s;
+		s = wl_array_add(&states, sizeof(uint32_t));
+		*s = XDG_TOPLEVEL_STATE_TILED_LEFT;
+		s = wl_array_add(&states, sizeof(uint32_t));
+		*s = XDG_TOPLEVEL_STATE_TILED_RIGHT;
+		s = wl_array_add(&states, sizeof(uint32_t));
+		*s = XDG_TOPLEVEL_STATE_TILED_TOP;
+		s = wl_array_add(&states, sizeof(uint32_t));
+		*s = XDG_TOPLEVEL_STATE_TILED_BOTTOM;
+	}
+
+	xdg_toplevel_send_configure(window->xdg_toplevel_resource,
+	                            window->width, window->height, &states);
+	debug("CFG-SEND window=%p app_id=%s size=(%dx%d) focused=%d fullscreen=%d tiled=%d\n",
+	      (void *)window, window->app_id ? window->app_id : "?",
+	      window->width, window->height,
+	      window->focused, window->fullscreen, window->tiled);
+	wl_array_release(&states);
+}
+
 static void xdg_surface_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
@@ -714,6 +749,8 @@ static void xdg_surface_get_toplevel(
 
 	wl_resource_set_implementation(window->xdg_toplevel_resource, &toplevel_interface,
 	                               window, xdg_toplevel_destroy_handler);
+
+	send_toplevel_configure(window);
 	static uint32_t configure_serial = 1;
 	window->pending_serial = configure_serial;
 	window->pending_configure = true;
@@ -851,6 +888,25 @@ void owl_xdg_shell_cleanup(owl_display *display) {
 		wl_global_destroy(xdg_wm_base_global);
 		xdg_wm_base_global = NULL;
 	}
+}
+
+void owl_xdg_toplevel_send_configure(owl_window *window, int width, int height) {
+	if (!window || !window->xdg_toplevel_resource || !window->xdg_surface_resource) return;
+
+	window->width = width;
+	window->height = height;
+
+	send_toplevel_configure(window);
+
+	static uint32_t serial = 1;
+	window->pending_serial = serial;
+	window->pending_configure = true;
+	xdg_surface_send_configure(window->xdg_surface_resource, serial++);
+}
+
+void owl_xdg_toplevel_send_close(owl_window *window) {
+	if (!window || !window->xdg_toplevel_resource) return;
+	xdg_toplevel_send_close(window->xdg_toplevel_resource);
 }
 
 void owl_window_map(owl_window *window) {

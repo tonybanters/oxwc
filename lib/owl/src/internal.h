@@ -206,6 +206,8 @@ void owl_surface_send_frame_done(owl_display *display, uint32_t time);
 
 void owl_xdg_shell_init(owl_display *display);
 void owl_xdg_shell_cleanup(owl_display *display);
+void owl_xdg_toplevel_send_configure(owl_window *window, int width, int height);
+void owl_xdg_toplevel_send_close(owl_window *window);
 void owl_window_map(owl_window *window);
 
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
