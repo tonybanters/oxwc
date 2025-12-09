@@ -710,8 +710,47 @@ static void xdg_toplevel_destroy(struct wl_client *client, struct wl_resource *r
 	wl_resource_destroy(resource);
 }
 
+static void xdg_toplevel_set_parent(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *parent
+    ) {
+}
+
+static void xdg_toplevel_set_title(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *title
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	free(window->title);
+	window->title = title ? strdup(title) : NULL;
+	debug("TITLE window=%p app_id=%s title=\"%s\"\n",
+	      (void *)window, window->app_id ? window->app_id : "?",
+	      title ? title : "");
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_TITLE_CHANGE, window);
+}
+
+static void xdg_toplevel_set_app_id(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *app_id
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	free(window->app_id);
+	window->app_id = app_id ? strdup(app_id) : NULL;
+	debug("APPID window=%p app_id=\"%s\"\n", (void *)window, app_id ? app_id : "");
+}
+
 static const struct xdg_toplevel_interface toplevel_interface = {
 	.destroy = xdg_toplevel_destroy,
+	.set_parent = xdg_toplevel_set_parent,
+	.set_title = xdg_toplevel_set_title,
+	.set_app_id = xdg_toplevel_set_app_id,
 };
 
 static void xdg_toplevel_destroy_handler(struct wl_resource *resource) {
