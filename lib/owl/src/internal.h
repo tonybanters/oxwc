@@ -203,6 +203,9 @@ void owl_surface_cleanup(owl_display *display);
 owl_surface *owl_surface_from_resource(struct wl_resource *resource);
 void owl_surface_send_frame_done(owl_display *display, uint32_t time);
 
+void owl_xdg_shell_init(owl_display *display);
+void owl_xdg_shell_cleanup(owl_display *display);
+
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
 void owl_render_surface(
         owl_display *display,

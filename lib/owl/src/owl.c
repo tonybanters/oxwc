@@ -20,6 +20,8 @@
 #include <EGL/eglext.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
+
+#include "xdg-shell-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -613,6 +615,100 @@ void owl_surface_send_frame_done(owl_display *display, uint32_t time) {
 	}
 }
 
+static struct wl_global *xdg_wm_base_global = NULL;
+
+static void xdg_surface_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void xdg_surface_ack_configure(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial
+    ) {
+}
+
+static const struct xdg_surface_interface xdg_surf_interface = {
+	.destroy = xdg_surface_destroy,
+	.ack_configure = xdg_surface_ack_configure,
+};
+
+static void xdg_surface_destroy_handler(struct wl_resource *resource) {
+}
+
+static void xdg_wm_base_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void xdg_wm_base_get_xdg_surface(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface_resource
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+	owl_surface *surface = owl_surface_from_resource(surface_resource);
+
+	if (!surface) {
+		wl_resource_post_error(resource, XDG_WM_BASE_ERROR_INVALID_SURFACE_STATE, "surface is null");
+		return;
+	}
+	wl_resource_post_no_memory(resource);
+	return;
+
+	uint32_t version = wl_resource_get_version(resource);
+	wl_resource_post_no_memory(resource);
+	return;
+	display->window_count++;
+}
+
+static void xdg_wm_base_pong(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial
+    ) {
+}
+
+static const struct xdg_wm_base_interface wm_base_interface = {
+	.destroy = xdg_wm_base_destroy,
+	.get_xdg_surface = xdg_wm_base_get_xdg_surface,
+	.pong = xdg_wm_base_pong,
+};
+
+static void wm_base_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 3 ? version : 3;
+
+	struct wl_resource *resource = wl_resource_create(client, &xdg_wm_base_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &wm_base_interface, display, NULL);
+}
+
+void owl_xdg_shell_init(owl_display *display) {
+	xdg_wm_base_global = wl_global_create(display->wayland_display,
+		&xdg_wm_base_interface, 3, display, wm_base_bind);
+
+	if (!xdg_wm_base_global) {
+		fprintf(stderr, "owl: failed to create xdg_wm_base global\n");
+		return;
+	}
+}
+
+void owl_xdg_shell_cleanup(owl_display *display) {
+	if (xdg_wm_base_global) {
+		wl_global_destroy(xdg_wm_base_global);
+		xdg_wm_base_global = NULL;
+	}
+}
+
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display) {
 	return display ? display->event_loop : NULL;
 }
@@ -1050,6 +1146,7 @@ owl_display *owl_display_create(void) {
 
 	owl_output_init(display);
 	owl_surface_init(display);
+	owl_xdg_shell_init(display);
 	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -1069,6 +1166,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
+	owl_xdg_shell_cleanup(display);
 	owl_surface_cleanup(display);
 	owl_output_cleanup(display);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);

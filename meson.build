@@ -18,6 +18,8 @@ add_project_arguments(
   language: 'c',
 )
 
+wayland_scanner = find_program('wayland-scanner')
+
 wayland_server = dependency('wayland-server')
 libdrm = dependency('libdrm')
 gbm = dependency('gbm')
@@ -25,6 +27,27 @@ egl = dependency('egl')
 glesv2 = dependency('glesv2')
 libseat = dependency('libseat')
 libm = cc.find_library('m', required: false)
+
+server_protocols = [
+  'xdg-shell',
+]
+
+server_proto_src = []
+foreach p : server_protocols
+  xml = files('lib/owl/protocols' / p + '.xml')
+  server_proto_src += custom_target(
+    p + '-server-header',
+    input: xml,
+    output: p + '-protocol.h',
+    command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+  )
+  server_proto_src += custom_target(
+    p + '-private-code',
+    input: xml,
+    output: p + '-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
 
 owl_inc = include_directories('lib/owl/include', 'lib/owl/src')
 owl = static_library(
@@ -34,6 +57,7 @@ owl = static_library(
     'lib/owl/src/render.c',
     'lib/owl/src/session.c',
   ),
+  server_proto_src,
   include_directories: owl_inc,
   dependencies: [
     wayland_server, libdrm, gbm, egl, glesv2,
