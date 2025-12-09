@@ -25,6 +25,7 @@
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
+static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface);
 
 static void debug(const char *fmt, ...) {
 	if (!debug_log) {
@@ -247,6 +248,8 @@ static void surface_state_cleanup(owl_surface_state *state) {
 	}
 }
 
+static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface);
+
 typedef struct owl_region {
 	struct wl_list ops;
 } owl_region;
@@ -263,6 +266,13 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 		surface->parent = NULL;
 	}
 	owl_surface *child, *child_tmp;
+
+	owl_window *window = find_window_for_surface(display, surface);
+	if (window) {
+		window->surface = NULL;
+		if (window->xdg_surface_resource)
+			wl_resource_destroy(window->xdg_surface_resource);
+	}
 
 	if (display->cursor_surface == surface)
 		display->cursor_surface = NULL;
@@ -305,6 +315,13 @@ static void surface_attach(
 	surface->pending.buffer_x = x;
 	surface->pending.buffer_y = y;
 	surface->pending.buffer_attached = true;
+
+	owl_window *w = find_window_for_surface(surface->display, surface);
+	debug("ATTACH surface=%p window=%p app_id=%s buffer=%p offset=(%d,%d) type=%s\n",
+	      (void *)surface, (void *)w,
+	      (w && w->app_id) ? w->app_id : "?",
+	      (void *)surface->pending.buffer, x, y,
+	      surface->pending.buffer_type == OWL_BUFFER_DMABUF ? "dmabuf" : "shm");
 }
 
 static void surface_damage(
@@ -357,6 +374,14 @@ static void surface_set_opaque_region(
     ) {
 }
 
+static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface) {
+	owl_window *window;
+	wl_list_for_each(window, &display->windows, link) {
+		if (window->surface == surface) return window;
+	}
+	return NULL;
+}
+
 static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -404,6 +429,20 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 
 		owl_render_upload_texture(surface->display, surface);
 		surface->has_content = true;
+
+		owl_window *window = find_window_for_surface(surface->display, surface);
+		if (window && window->xdg_toplevel_resource && !window->mapped) {
+			debug("MAP   window=%p app_id=%s title=\"%s\" pos=(%d,%d) size=(%dx%d) "
+			      "buffer=(%dx%d) geom=(%d,%d %dx%d) render_at=(%d,%d)\n",
+			      (void *)window, window->app_id ? window->app_id : "?",
+			      window->title ? window->title : "",
+			      window->x, window->y, window->width, window->height,
+			      surface->texture_width, surface->texture_height,
+			      window->geometry_x, window->geometry_y,
+			      window->geometry_width, window->geometry_height,
+			      window->x, window->y);
+			owl_window_map(window);
+		}
 
 		for (int i = 0; i < surface->display->output_count; i++) {
 			owl_render_frame(surface->display, surface->display->outputs[i]);
@@ -615,10 +654,70 @@ void owl_surface_send_frame_done(owl_display *display, uint32_t time) {
 	}
 }
 
+owl_window **owl_display_get_windows(owl_display *display, int *count) {
+	if (!display || !count) {
+		if (count) *count = 0;
+		return NULL;
+	}
+
+	*count = display->window_count;
+	if (display->window_count == 0) return NULL;
+
+	static owl_window *window_array[OWL_MAX_WINDOWS];
+	int index = 0;
+
+	owl_window *window;
+	wl_list_for_each(window, &display->windows, link) {
+		if (index < OWL_MAX_WINDOWS && window->mapped) {
+			window_array[index++] = window;
+		}
+	}
+
+	*count = index;
+	return window_array;
+}
+
 static struct wl_global *xdg_wm_base_global = NULL;
+
+static void xdg_toplevel_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct xdg_toplevel_interface toplevel_interface = {
+	.destroy = xdg_toplevel_destroy,
+};
+
+static void xdg_toplevel_destroy_handler(struct wl_resource *resource) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+	window->xdg_toplevel_resource = NULL;
+}
 
 static void xdg_surface_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
+}
+
+static void xdg_surface_get_toplevel(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	uint32_t version = wl_resource_get_version(resource);
+	window->xdg_toplevel_resource = wl_resource_create(client, &xdg_toplevel_interface, version, id);
+	if (!window->xdg_toplevel_resource) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(window->xdg_toplevel_resource, &toplevel_interface,
+	                               window, xdg_toplevel_destroy_handler);
+	static uint32_t configure_serial = 1;
+	window->pending_serial = configure_serial;
+	window->pending_configure = true;
+	xdg_surface_send_configure(window->xdg_surface_resource, configure_serial++);
 }
 
 static void xdg_surface_ack_configure(
@@ -626,14 +725,41 @@ static void xdg_surface_ack_configure(
         struct wl_resource *resource,
         uint32_t serial
     ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	debug("ACK   window=%p app_id=%s serial=%u (expected=%u)\n",
+	      (void *)window, window->app_id ? window->app_id : "?",
+	      serial, window->pending_serial);
+
+	if (window->pending_serial == serial) {
+		window->pending_configure = false;
+	}
 }
 
 static const struct xdg_surface_interface xdg_surf_interface = {
 	.destroy = xdg_surface_destroy,
+	.get_toplevel = xdg_surface_get_toplevel,
 	.ack_configure = xdg_surface_ack_configure,
 };
 
 static void xdg_surface_destroy_handler(struct wl_resource *resource) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	if (window->mapped) {
+		window->mapped = false;
+	}
+
+	if (window->xdg_toplevel_resource)
+		wl_resource_set_user_data(window->xdg_toplevel_resource, NULL);
+
+	wl_list_remove(&window->link);
+	window->display->window_count--;
+
+	free(window->title);
+	free(window->app_id);
+	free(window);
 }
 
 static void xdg_wm_base_destroy(struct wl_client *client, struct wl_resource *resource) {
@@ -653,12 +779,30 @@ static void xdg_wm_base_get_xdg_surface(
 		wl_resource_post_error(resource, XDG_WM_BASE_ERROR_INVALID_SURFACE_STATE, "surface is null");
 		return;
 	}
-	wl_resource_post_no_memory(resource);
-	return;
+
+	owl_window *window = calloc(1, sizeof(owl_window));
+	if (!window) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	window->display = display;
+	window->surface = surface;
+	window->width = 0;
+	window->height = 0;
 
 	uint32_t version = wl_resource_get_version(resource);
-	wl_resource_post_no_memory(resource);
-	return;
+	window->xdg_surface_resource = wl_resource_create(client, &xdg_surface_interface, version, id);
+	if (!window->xdg_surface_resource) {
+		free(window);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(window->xdg_surface_resource, &xdg_surf_interface,
+	                               window, xdg_surface_destroy_handler);
+
+	wl_list_insert(&display->windows, &window->link);
 	display->window_count++;
 }
 
@@ -706,6 +850,16 @@ void owl_xdg_shell_cleanup(owl_display *display) {
 	if (xdg_wm_base_global) {
 		wl_global_destroy(xdg_wm_base_global);
 		xdg_wm_base_global = NULL;
+	}
+}
+
+void owl_window_map(owl_window *window) {
+	if (!window || window->mapped) return;
+
+	window->mapped = true;
+
+	for (int i = 0; i < window->display->output_count; i++) {
+		owl_render_frame(window->display, window->display->outputs[i]);
 	}
 }
 

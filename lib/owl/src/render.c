@@ -379,6 +379,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(shader_program);
 
+        owl_window *sc_window;
+
         glDisable(GL_BLEND);
 
         glEnable(GL_BLEND);

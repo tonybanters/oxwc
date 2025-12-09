@@ -46,11 +46,43 @@ typedef struct owl_output {
 	struct wl_global *wl_output_global;
 } owl_output;
 
+typedef struct owl_window {
+	int x;
+	int y;
+	int width;
+	int height;
+	char *title;
+	char *app_id;
+	bool fullscreen;
+	bool focused;
+	bool mapped;
+	bool tiled;
+	bool xwayland;
+	bool override_redirect;
+	uint32_t resize_edges;
+	void *user_data;
+	owl_output *output;
+
+	owl_display *display;
+	owl_surface *surface;
+	struct wl_resource *xdg_surface_resource;
+	struct wl_resource *xdg_toplevel_resource;
+	uint32_t x11_id;
+	int geometry_x;
+	int geometry_y;
+	int geometry_width;
+	int geometry_height;
+	uint32_t pending_serial;
+	bool pending_configure;
+	struct wl_list link;
+} owl_window;
+
 owl_display *owl_display_create(void);
 void owl_display_destroy(owl_display *display);
 void owl_display_run(owl_display *display);
 void owl_display_terminate(owl_display *display);
 const char *owl_display_get_socket(owl_display *display);
+owl_window **owl_display_get_windows(owl_display *display, int *count);
 owl_output **owl_display_get_outputs(owl_display *display, int *count);
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display);
 void owl_display_request_frame(owl_display *display);
