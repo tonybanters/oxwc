@@ -137,6 +137,47 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
     return 0;
 }
 
+static int create_keymap_fd(owl_display *display) {
+    if (!display->xkb_keymap) {
+        return -1;
+    }
+
+    char *keymap_string = xkb_keymap_get_as_string(display->xkb_keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+    if (!keymap_string) {
+        return -1;
+    }
+
+    display->keymap_size = strlen(keymap_string) + 1;
+
+    char name[] = "/tmp/owl-keymap-XXXXXX";
+    int fd = mkstemp(name);
+    if (fd < 0) {
+        free(keymap_string);
+        return -1;
+    }
+
+    unlink(name);
+
+    if (ftruncate(fd, display->keymap_size) < 0) {
+        close(fd);
+        free(keymap_string);
+        return -1;
+    }
+
+    void *ptr = mmap(NULL, display->keymap_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (ptr == MAP_FAILED) {
+        close(fd);
+        free(keymap_string);
+        return -1;
+    }
+
+    memcpy(ptr, keymap_string, display->keymap_size);
+    munmap(ptr, display->keymap_size);
+    free(keymap_string);
+
+    return fd;
+}
+
 void owl_input_init(owl_display *display) {
 
     if (!display->udev) {
@@ -175,6 +216,8 @@ void owl_input_init(owl_display *display) {
             display->xkb_state = xkb_state_new(display->xkb_keymap);
         }
     }
+
+    display->keymap_fd = create_keymap_fd(display);
 
     int libinput_fd = libinput_get_fd(display->libinput);
     display->libinput_event_source = wl_event_loop_add_fd(
@@ -234,4 +277,109 @@ void owl_input_cleanup(owl_display *display) {
 
     free(display->accel_profile);
     display->accel_profile = NULL;
+}
+
+static void keyboard_release(struct wl_client *client, struct wl_resource *resource) {
+    wl_resource_destroy(resource);
+}
+
+static const struct wl_keyboard_interface keyboard_interface = {
+    .release = keyboard_release,
+};
+
+static void keyboard_destroy_handler(struct wl_resource *resource) {
+    owl_keyboard *keyboard = wl_resource_get_user_data(resource);
+    if (keyboard) {
+        wl_list_remove(&keyboard->link);
+        free(keyboard);
+    }
+}
+
+static void seat_get_keyboard(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
+    owl_display *display = wl_resource_get_user_data(resource);
+
+    owl_keyboard *keyboard = calloc(1, sizeof(owl_keyboard));
+    if (!keyboard) {
+        wl_resource_post_no_memory(resource);
+        return;
+    }
+
+    uint32_t version = wl_resource_get_version(resource);
+    keyboard->resource = wl_resource_create(client, &wl_keyboard_interface, version, id);
+    if (!keyboard->resource) {
+        free(keyboard);
+        wl_resource_post_no_memory(resource);
+        return;
+    }
+
+    wl_resource_set_implementation(keyboard->resource, &keyboard_interface, keyboard, keyboard_destroy_handler);
+    wl_list_insert(&display->keyboards, &keyboard->link);
+
+    if (display->keymap_fd >= 0) {
+        wl_keyboard_send_keymap(keyboard->resource, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
+                                display->keymap_fd, display->keymap_size);
+    }
+
+    if (version >= 4) {
+        int32_t rate = display->keyboard_repeat_rate > 0 ? display->keyboard_repeat_rate : 35;
+        int32_t delay = display->keyboard_repeat_delay > 0 ? display->keyboard_repeat_delay : 200;
+        wl_keyboard_send_repeat_info(keyboard->resource, rate, delay);
+    }
+}
+
+static void seat_get_touch(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
+}
+
+static void seat_release(struct wl_client *client, struct wl_resource *resource) {
+    wl_resource_destroy(resource);
+}
+
+static const struct wl_seat_interface seat_interface = {
+    .get_keyboard = seat_get_keyboard,
+    .get_touch = seat_get_touch,
+    .release = seat_release,
+};
+
+static void seat_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+    owl_display *display = data;
+
+    uint32_t bound_version = version < 7 ? version : 7;
+    struct wl_resource *resource = wl_resource_create(client, &wl_seat_interface, bound_version, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+
+    wl_resource_set_implementation(resource, &seat_interface, display, NULL);
+
+    wl_seat_send_capabilities(resource, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+
+    if (bound_version >= 2) {
+        wl_seat_send_name(resource, "seat0");
+    }
+}
+
+void owl_seat_init(owl_display *display) {
+    wl_list_init(&display->keyboards);
+    wl_list_init(&display->pointers);
+
+    display->seat_global = wl_global_create(display->wayland_display,
+        &wl_seat_interface, 7, display, seat_bind);
+
+    if (!display->seat_global) {
+        fprintf(stderr, "owl: failed to create wl_seat global\n");
+        return;
+    }
+}
+
+void owl_seat_cleanup(owl_display *display) {
+    if (display->seat_global) {
+        wl_global_destroy(display->seat_global);
+        display->seat_global = NULL;
+    }
 }
