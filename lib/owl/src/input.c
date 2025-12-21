@@ -108,7 +108,9 @@ static void handle_keyboard_key(owl_display *display, struct libinput_event_keyb
     if (!handled) {
         uint32_t wl_state = state == LIBINPUT_KEY_STATE_PRESSED
             ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+        owl_seat_send_key(display, keycode, wl_state);
     }
+    owl_seat_send_modifiers(display);
 }
 
 static int handle_libinput_event(int fd, uint32_t mask, void *data) {
@@ -381,5 +383,80 @@ void owl_seat_cleanup(owl_display *display) {
     if (display->seat_global) {
         wl_global_destroy(display->seat_global);
         display->seat_global = NULL;
+    }
+}
+
+void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
+
+    uint32_t serial = wl_display_next_serial(display->wayland_display);
+
+    if (display->keyboard_focus) {
+        struct wl_client *old_client = wl_resource_get_client(display->keyboard_focus->resource);
+        owl_keyboard *keyboard;
+        wl_list_for_each(keyboard, &display->keyboards, link) {
+            if (wl_resource_get_client(keyboard->resource) == old_client) {
+                wl_keyboard_send_leave(keyboard->resource, serial, display->keyboard_focus->resource);
+            }
+        }
+    }
+
+    display->keyboard_focus = surface;
+
+    if (surface) {
+        struct wl_client *new_client = wl_resource_get_client(surface->resource);
+        struct wl_array keys;
+        wl_array_init(&keys);
+
+        int keyboard_count = 0;
+        owl_keyboard *keyboard;
+        wl_list_for_each(keyboard, &display->keyboards, link) {
+            keyboard_count++;
+        }
+
+        wl_list_for_each(keyboard, &display->keyboards, link) {
+            if (wl_resource_get_client(keyboard->resource) == new_client) {
+                wl_keyboard_send_enter(keyboard->resource, serial, surface->resource, &keys);
+            }
+        }
+
+        wl_array_release(&keys);
+        owl_seat_send_modifiers(display);
+    }
+}
+
+void owl_seat_send_key(owl_display *display, uint32_t key, uint32_t state) {
+    if (!display->keyboard_focus) {
+        return;
+    }
+
+    struct wl_client *client = wl_resource_get_client(display->keyboard_focus->resource);
+    uint32_t serial = wl_display_next_serial(display->wayland_display);
+    uint32_t time = get_time_ms();
+
+    owl_keyboard *keyboard;
+    wl_list_for_each(keyboard, &display->keyboards, link) {
+        if (wl_resource_get_client(keyboard->resource) == client) {
+            wl_keyboard_send_key(keyboard->resource, serial, time, key, state);
+        }
+    }
+}
+
+void owl_seat_send_modifiers(owl_display *display) {
+    if (!display->keyboard_focus || !display->xkb_state) {
+        return;
+    }
+
+    struct wl_client *client = wl_resource_get_client(display->keyboard_focus->resource);
+    uint32_t serial = wl_display_next_serial(display->wayland_display);
+    uint32_t depressed = xkb_state_serialize_mods(display->xkb_state, XKB_STATE_MODS_DEPRESSED);
+    uint32_t latched = xkb_state_serialize_mods(display->xkb_state, XKB_STATE_MODS_LATCHED);
+    uint32_t locked = xkb_state_serialize_mods(display->xkb_state, XKB_STATE_MODS_LOCKED);
+    uint32_t group = xkb_state_serialize_layout(display->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+
+    owl_keyboard *keyboard;
+    wl_list_for_each(keyboard, &display->keyboards, link) {
+        if (wl_resource_get_client(keyboard->resource) == client) {
+            wl_keyboard_send_modifiers(keyboard->resource, serial, depressed, latched, locked, group);
+        }
     }
 }

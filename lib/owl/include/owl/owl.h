@@ -120,6 +120,8 @@ owl_output **owl_display_get_outputs(owl_display *display, int *count);
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display);
 void owl_display_request_frame(owl_display *display);
 
+void owl_window_focus(owl_window *window);
+
 void owl_set_window_callback(
         owl_display *display,
         owl_window_event type,

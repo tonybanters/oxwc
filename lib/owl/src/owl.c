@@ -706,6 +706,23 @@ owl_window **owl_display_get_windows(owl_display *display, int *count) {
 	return window_array;
 }
 
+void owl_window_focus(owl_window *window) {
+	if (!window) return;
+
+	owl_window *other;
+	wl_list_for_each(other, &window->display->windows, link) {
+		if (other->focused && other != window) {
+			other->focused = false;
+			owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_UNFOCUS, other);
+			owl_xdg_toplevel_send_configure(other, other->width, other->height);
+		}
+	}
+
+	window->focused = true;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FOCUS, window);
+	owl_xdg_toplevel_send_configure(window, window->width, window->height);
+}
+
 static struct wl_global *xdg_wm_base_global = NULL;
 
 static void xdg_toplevel_destroy(struct wl_client *client, struct wl_resource *resource) {
