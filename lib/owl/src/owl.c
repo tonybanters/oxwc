@@ -13,6 +13,8 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <libinput.h>
+#include <libudev.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <gbm.h>
@@ -1203,12 +1205,19 @@ static void scan_connectors(owl_display *display) {
 void owl_output_init(owl_display *display) {
 
 	scan_connectors(display);
+
+	if (!display->udev) {
+		display->udev = udev_new();
+	}
 }
 
 void owl_output_cleanup(owl_display *display) {
 	if (display->drm_monitor_source) {
 		wl_event_source_remove(display->drm_monitor_source);
 		display->drm_monitor_source = NULL;
+	}
+	if (display->drm_monitor) {
+		display->drm_monitor = NULL;
 	}
 
 	for (int i = 0; i < display->output_count; i++) {
@@ -1437,6 +1446,7 @@ owl_display *owl_display_create(void) {
 		WL_EVENT_READABLE, handle_drm_event, display);
 
 	owl_output_init(display);
+	owl_input_init(display);
 	owl_surface_init(display);
 	owl_xdg_shell_init(display);
 	owl_render_init(display);
@@ -1460,6 +1470,7 @@ void owl_display_destroy(owl_display *display) {
 	owl_render_cleanup(display);
 	owl_xdg_shell_cleanup(display);
 	owl_surface_cleanup(display);
+	owl_input_cleanup(display);
 	owl_output_cleanup(display);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);

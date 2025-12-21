@@ -38,6 +38,13 @@ typedef struct owl_shm_pool owl_shm_pool;
 typedef struct owl_shm_buffer owl_shm_buffer;
 typedef struct owl_display owl_display;
 
+typedef struct owl_input {
+	uint32_t keycode;
+	uint32_t modifiers;
+	int pointer_x;
+	int pointer_y;
+} owl_input;
+
 typedef struct owl_output {
 	int x;
 	int y;

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <libseat.h>
+#include <libinput.h>
 #include <xf86drm.h>
 #include <wayland-server-core.h>
 
@@ -35,6 +36,7 @@ static void on_enable_seat(struct libseat *seat, void *userdata) {
 
 	display->session->active = true;
 	if (display->drm_fd >= 0) drmSetMaster(display->drm_fd);
+	if (display->libinput) libinput_resume(display->libinput);
 	display->session->needs_redraw = true;
 }
 
@@ -44,6 +46,8 @@ static void on_enable_seat(struct libseat *seat, void *userdata) {
 static void on_disable_seat(struct libseat *seat, void *userdata) {
 	owl_display *display = userdata;
 	if (!display->session) return;
+
+	if (display->libinput) libinput_suspend(display->libinput);
 	if (display->drm_fd >= 0) drmDropMaster(display->drm_fd);
 	display->session->active = false;
 	libseat_disable_seat(seat);

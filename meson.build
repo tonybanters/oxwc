@@ -25,6 +25,8 @@ libdrm = dependency('libdrm')
 gbm = dependency('gbm')
 egl = dependency('egl')
 glesv2 = dependency('glesv2')
+libinput = dependency('libinput')
+libudev = dependency('libudev')
 libseat = dependency('libseat')
 libm = cc.find_library('m', required: false)
 
@@ -55,13 +57,14 @@ owl = static_library(
   files(
     'lib/owl/src/owl.c',
     'lib/owl/src/render.c',
+    'lib/owl/src/input.c',
     'lib/owl/src/session.c',
   ),
   server_proto_src,
   include_directories: owl_inc,
   dependencies: [
     wayland_server, libdrm, gbm, egl, glesv2,
-    libseat, libm,
+    libinput, libudev, libseat, libm,
   ],
 )
 owl_dep = declare_dependency(link_with: owl, include_directories: owl_inc)

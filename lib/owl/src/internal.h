@@ -139,6 +139,7 @@ struct owl_display {
 	int gesture_callback_count[3];
 
 	struct wl_event_source *drm_event_source;
+	struct wl_event_source *libinput_event_source;
 	struct wl_event_source *signal_sources[2];
 
 	struct wl_global *seat_global;
@@ -171,6 +172,8 @@ struct owl_display {
 	struct wl_global *foreign_manager_global;
 	struct wl_list foreign_managers;
 	struct wl_list foreign_handles;
+
+	struct udev_monitor *drm_monitor;
 	struct wl_event_source *drm_monitor_source;
 	void *render_callback_data;
 
@@ -201,6 +204,9 @@ struct owl_display {
 void owl_output_init(owl_display *display);
 void owl_output_cleanup(owl_display *display);
 void owl_output_render_frame(owl_output *output);
+
+void owl_input_init(owl_display *display);
+void owl_input_cleanup(owl_display *display);
 void owl_input_process_events(owl_display *display);
 
 void owl_render_init(owl_display *display);
