@@ -21,6 +21,7 @@ add_project_arguments(
 wayland_scanner = find_program('wayland-scanner')
 
 wayland_server = dependency('wayland-server')
+xkbcommon = dependency('xkbcommon')
 libdrm = dependency('libdrm')
 gbm = dependency('gbm')
 egl = dependency('egl')
@@ -63,7 +64,7 @@ owl = static_library(
   server_proto_src,
   include_directories: owl_inc,
   dependencies: [
-    wayland_server, libdrm, gbm, egl, glesv2,
+    wayland_server, xkbcommon, libdrm, gbm, egl, glesv2,
     libinput, libudev, libseat, libm,
   ],
 )

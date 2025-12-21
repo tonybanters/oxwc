@@ -3,6 +3,7 @@
 
 #include <owl/owl.h>
 #include <wayland-server-core.h>
+#include <xkbcommon/xkbcommon.h>
 #include <xf86drmMode.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -99,9 +100,13 @@ struct owl_display {
 
 	struct libinput *libinput;
 	struct udev *udev;
+	struct xkb_context *xkb_context;
+	struct xkb_keymap *xkb_keymap;
+	struct xkb_state *xkb_state;
 	uint32_t modifier_state;
 	int32_t keyboard_repeat_rate;
 	int32_t keyboard_repeat_delay;
+	bool xkb_custom;
 	int input_device_count;
 	bool tap_to_click;
 	bool natural_scroll;

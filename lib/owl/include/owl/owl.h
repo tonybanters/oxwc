@@ -20,6 +20,13 @@ struct xkb_state;
 struct wl_event_source;
 
 typedef enum {
+	OWL_MOD_SHIFT = 1,
+	OWL_MOD_CTRL = 2,
+	OWL_MOD_ALT = 4,
+	OWL_MOD_SUPER = 8,
+} owl_modifier;
+
+typedef enum {
 	OWL_WINDOW_EVENT_CREATE,
 	OWL_WINDOW_EVENT_DESTROY,
 	OWL_WINDOW_EVENT_MAP,
@@ -40,7 +47,10 @@ typedef struct owl_display owl_display;
 
 typedef struct owl_input {
 	uint32_t keycode;
+	uint32_t keysym;
+	uint32_t keysym_base;
 	uint32_t modifiers;
+	uint32_t button;
 	int pointer_x;
 	int pointer_y;
 } owl_input;
