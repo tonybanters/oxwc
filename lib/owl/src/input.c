@@ -103,7 +103,13 @@ static void handle_keyboard_key(owl_display *display, struct libinput_event_keyb
         .pointer_y = (int)display->pointer_y,
     };
 
+    owl_input_event event_type = state == LIBINPUT_KEY_STATE_PRESSED
+        ? OWL_INPUT_EVENT_KEY_PRESS : OWL_INPUT_EVENT_KEY_RELEASE;
+
     bool handled = false;
+    if (!display->locked) {
+        handled = owl_invoke_input_callback(display, event_type, &input);
+    }
 
     if (!handled) {
         uint32_t wl_state = state == LIBINPUT_KEY_STATE_PRESSED

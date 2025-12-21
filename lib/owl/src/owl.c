@@ -58,6 +58,21 @@ void owl_set_window_callback(
 	display->window_callback_count[type]++;
 }
 
+void owl_set_input_callback(
+        owl_display *display,
+        owl_input_event type,
+        owl_input_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type > OWL_INPUT_EVENT_POINTER_MOTION) return;
+
+	int count = display->input_callback_count[type];
+
+	display->input_callbacks[type][count].callback = callback;
+	display->input_callbacks[type][count].data = data;
+	display->input_callback_count[type]++;
+}
+
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
@@ -68,6 +83,20 @@ void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl
 			entry->callback(display, window, entry->data);
 		}
 	}
+}
+
+bool owl_invoke_input_callback(owl_display *display, owl_input_event type, owl_input *input) {
+	if (!display || type < 0 || type > OWL_INPUT_EVENT_POINTER_MOTION) return false;
+
+	bool handled = false;
+	int count = display->input_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		input_callback_entry *entry = &display->input_callbacks[type][i];
+		if (entry->callback && entry->callback(display, input, entry->data)) {
+			handled = true;
+		}
+	}
+	return handled;
 }
 
 static void shm_pool_unref(owl_shm_pool *pool) {

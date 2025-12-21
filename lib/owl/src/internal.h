@@ -85,6 +85,11 @@ typedef struct {
 	void *data;
 } window_callback_entry;
 
+typedef struct {
+	owl_input_callback callback;
+	void *data;
+} input_callback_entry;
+
 struct owl_display {
 	struct wl_display *wayland_display;
 	struct wl_event_loop *event_loop;
@@ -129,6 +134,8 @@ struct owl_display {
 
 	window_callback_entry window_callbacks[12][OWL_MAX_CALLBACKS];
 	int window_callback_count[12];
+
+	input_callback_entry input_callbacks[5][OWL_MAX_CALLBACKS];
 	int input_callback_count[5];
 	int output_callback_count[3];
 	int layer_surface_callback_count[4];
@@ -219,6 +226,7 @@ void owl_render_cleanup(owl_display *display);
 void owl_render_frame(owl_display *display, owl_output *output);
 
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window);
+bool owl_invoke_input_callback(owl_display *display, owl_input_event type, owl_input *input);
 
 void owl_surface_init(owl_display *display);
 void owl_surface_cleanup(owl_display *display);
