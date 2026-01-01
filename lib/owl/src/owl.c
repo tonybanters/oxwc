@@ -1556,3 +1556,8 @@ void owl_display_terminate(owl_display *display) {
 const char *owl_display_get_socket(owl_display *display) {
 	return display ? display->socket_name : NULL;
 }
+
+void owl_display_get_pointer(owl_display *display, int *x, int *y) {
+	if (x) *x = display ? (int)display->pointer_x : 0;
+	if (y) *y = display ? (int)display->pointer_y : 0;
+}

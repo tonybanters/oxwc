@@ -19,6 +19,12 @@ typedef struct owl_keyboard {
     struct wl_list link;
 } owl_keyboard;
 
+typedef struct owl_pointer {
+    struct wl_resource *resource;
+    struct wl_list link;
+    owl_display *display;
+} owl_pointer;
+
 static uint32_t get_time_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -119,6 +125,52 @@ static void handle_keyboard_key(owl_display *display, struct libinput_event_keyb
     owl_seat_send_modifiers(display);
 }
 
+static void pointer_moved(owl_display *display) {
+    if (display->output_count > 0) {
+        int min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+        for (int i = 0; i < display->output_count; i++) {
+            owl_output *out = display->outputs[i];
+            if (!out) continue;
+            if (i == 0 || out->x < min_x) min_x = out->x;
+            if (i == 0 || out->y < min_y) min_y = out->y;
+            if (i == 0 || out->x + out->width > max_x) max_x = out->x + out->width;
+            if (i == 0 || out->y + out->height > max_y) max_y = out->y + out->height;
+        }
+        if (display->pointer_x < min_x) display->pointer_x = min_x;
+        if (display->pointer_y < min_y) display->pointer_y = min_y;
+        if (display->pointer_x >= max_x) display->pointer_x = max_x - 1;
+        if (display->pointer_y >= max_y) display->pointer_y = max_y - 1;
+    }
+
+    struct owl_input input = {
+        .keycode = 0,
+        .keysym = 0,
+        .modifiers = display->modifier_state,
+        .button = 0,
+        .pointer_x = (int)display->pointer_x,
+        .pointer_y = (int)display->pointer_y,
+    };
+
+    owl_invoke_input_callback(display, OWL_INPUT_EVENT_POINTER_MOTION, &input);
+
+    owl_surface *target;
+    double local_x, local_y;
+}
+
+/**
+ * a locked pointer stays where it is, the client only gets the relative deltas
+ */
+static void handle_pointer_motion(owl_display *display, struct libinput_event_pointer *event) {
+    double dx = libinput_event_pointer_get_dx(event);
+    double dy = libinput_event_pointer_get_dy(event);
+
+    double old_x = display->pointer_x;
+    double old_y = display->pointer_y;
+    display->pointer_x += dx;
+    display->pointer_y += dy;
+    pointer_moved(display);
+}
+
 static int handle_libinput_event(int fd, uint32_t mask, void *data) {
     owl_display *display = data;
 
@@ -134,6 +186,9 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
         switch (type) {
             case LIBINPUT_EVENT_KEYBOARD_KEY:
                 handle_keyboard_key(display, libinput_event_get_keyboard_event(event));
+                break;
+            case LIBINPUT_EVENT_POINTER_MOTION:
+                handle_pointer_motion(display, libinput_event_get_pointer_event(event));
                 break;
             default:
                 break;

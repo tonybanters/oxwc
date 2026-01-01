@@ -338,6 +338,55 @@ void owl_render_surface(
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void owl_render_builtin_cursor(owl_display *display, int x, int y) {
+	static GLuint cursor_texture = 0;
+	static uint32_t loaded_shape = UINT32_MAX;
+	static uint32_t loaded_generation = UINT32_MAX;
+	static int cursor_width = 0;
+	static int cursor_height = 0;
+	static int cursor_hotspot_x = 0;
+	static int cursor_hotspot_y = 0;
+
+	if (loaded_shape != display->cursor_shape || loaded_generation != display->cursor_generation) {
+
+		if (cursor_texture == 0) {
+			glGenTextures(1, &cursor_texture);
+		}
+		glBindTexture(GL_TEXTURE_2D, cursor_texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		loaded_shape = display->cursor_shape;
+		loaded_generation = display->cursor_generation;
+	}
+
+	glUseProgram(shader_program);
+	glUniform2f(uniform_surface_pos,
+		(float)(x - cursor_hotspot_x - render_origin_x),
+		(float)(y - cursor_hotspot_y - render_origin_y));
+	glUniform2f(uniform_surface_size, (float)cursor_width, (float)cursor_height);
+	glUniform4f(uniform_src_rect, 0.0f, 0.0f, 1.0f, 1.0f);
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, cursor_texture);
+	glUniform1i(uniform_texture, 0);
+
+	glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+	glEnableVertexAttribArray(attr_position);
+	glEnableVertexAttribArray(attr_texcoord);
+	glVertexAttribPointer(attr_position, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+	glVertexAttribPointer(attr_texcoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float)));
+
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glDisableVertexAttribArray(attr_position);
+	glDisableVertexAttribArray(attr_texcoord);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 static void render_windows(owl_display *display, owl_output *output, bool fullscreen) {
     owl_window *window;
     wl_list_for_each_reverse(window, &display->windows, link) {
@@ -376,6 +425,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         int cursor_x = (int)display->pointer_x - display->cursor_hotspot_x;
         int cursor_y = (int)display->pointer_y - display->cursor_hotspot_y;
         owl_render_surface(display, display->cursor_surface, cursor_x, cursor_y);
+    } else if (!display->cursor_hidden) {
+        owl_render_builtin_cursor(display, (int)display->pointer_x, (int)display->pointer_y);
     }
 
     glDisable(GL_BLEND);
