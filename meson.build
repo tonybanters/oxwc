@@ -69,3 +69,14 @@ owl = static_library(
   ],
 )
 owl_dep = declare_dependency(link_with: owl, include_directories: owl_inc)
+
+executable(
+  'dwc',
+  files(
+    'src/main.c',
+    'src/server.c',
+  ),
+  include_directories: include_directories('include'),
+  dependencies: [owl_dep, wayland_server, xkbcommon, libm],
+  install: true,
+)
