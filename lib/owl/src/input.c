@@ -125,6 +125,78 @@ static void handle_keyboard_key(owl_display *display, struct libinput_event_keyb
     owl_seat_send_modifiers(display);
 }
 
+static owl_window *find_window_at(
+        owl_display *display,
+        int x,
+        int y,
+        bool fullscreen
+    ) {
+    owl_window *window;
+    wl_list_for_each(window, &display->windows, link) {
+        if (x >= window->x && x < window->x + window->width &&
+            y >= window->y && y < window->y + window->height) {
+            return window;
+        }
+    }
+    return NULL;
+}
+
+static bool window_target_at(
+        owl_display *display,
+        double px,
+        double py,
+        bool fullscreen,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    ) {
+    owl_window *window = find_window_at(display, (int)px, (int)py, fullscreen);
+    if (!window || !window->surface) return false;
+
+    double root_x = px - (window->x - window->geometry_x);
+    double root_y = py - (window->y - window->geometry_y);
+    *out_x = root_x;
+    *out_y = root_y;
+    return true;
+}
+
+/**
+ * same order as rendering: popups, overlay, fullscreen, top layer, then windows
+ */
+static bool pointer_target_raw(
+        owl_display *display,
+        double px,
+        double py,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    ) {
+    if (window_target_at(display, px, py, true, out_surface, out_x, out_y)) return true;
+    if (window_target_at(display, px, py, false, out_surface, out_x, out_y)) return true;
+    return false;
+}
+
+static bool pointer_target_at(
+        owl_display *display,
+        double px,
+        double py,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    ) {
+    if (!pointer_target_raw(display, px, py, out_surface, out_x, out_y)) return false;
+    return true;
+}
+
+static void update_pointer_focus(owl_display *display) {
+    owl_surface *surface = NULL;
+    double local_x = 0, local_y = 0;
+
+    if (surface != display->pointer_focus) {
+        owl_seat_set_pointer_focus(display, surface, local_x, local_y);
+    }
+}
+
 static void pointer_moved(owl_display *display) {
     if (display->output_count > 0) {
         int min_x = 0, min_y = 0, max_x = 0, max_y = 0;
@@ -142,6 +214,8 @@ static void pointer_moved(owl_display *display) {
         if (display->pointer_y >= max_y) display->pointer_y = max_y - 1;
     }
 
+    update_pointer_focus(display);
+
     struct owl_input input = {
         .keycode = 0,
         .keysym = 0,
@@ -155,6 +229,17 @@ static void pointer_moved(owl_display *display) {
 
     owl_surface *target;
     double local_x, local_y;
+    if (pointer_target_at(display, display->pointer_x, display->pointer_y,
+                          &target, &local_x, &local_y)) {
+        owl_seat_send_pointer_motion(display, local_x, local_y);
+    }
+}
+
+owl_surface *owl_surface_at(owl_display *display, double x, double y) {
+    owl_surface *surface = NULL;
+    double local_x, local_y;
+    pointer_target_raw(display, x, y, &surface, &local_x, &local_y);
+    return surface;
 }
 
 static void send_pointer_frame(owl_display *display) {
