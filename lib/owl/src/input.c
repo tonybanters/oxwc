@@ -157,6 +157,18 @@ static void pointer_moved(owl_display *display) {
     double local_x, local_y;
 }
 
+static void send_pointer_frame(owl_display *display) {
+    if (!display->pointer_focus || !display->pointer_focus->resource) return;
+    struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
+
+    owl_pointer *pointer;
+    wl_list_for_each(pointer, &display->pointers, link) {
+        if (wl_resource_get_client(pointer->resource) != client) continue;
+        if (wl_resource_get_version(pointer->resource) >= 5)
+            wl_pointer_send_frame(pointer->resource);
+    }
+}
+
 /**
  * a locked pointer stays where it is, the client only gets the relative deltas
  */
@@ -358,6 +370,44 @@ static void keyboard_destroy_handler(struct wl_resource *resource) {
     }
 }
 
+static void pointer_release(struct wl_client *client, struct wl_resource *resource) {
+    wl_resource_destroy(resource);
+}
+
+static const struct wl_pointer_interface pointer_interface = {
+    .release = pointer_release,
+};
+
+static void pointer_destroy_handler(struct wl_resource *resource) {
+    owl_pointer *pointer = wl_resource_get_user_data(resource);
+    if (pointer) {
+        wl_list_remove(&pointer->link);
+        free(pointer);
+    }
+}
+
+static void seat_get_pointer(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
+    owl_display *display = wl_resource_get_user_data(resource);
+
+    owl_pointer *pointer = calloc(1, sizeof(owl_pointer));
+    if (!pointer) {
+        wl_resource_post_no_memory(resource);
+        return;
+    }
+
+    uint32_t version = wl_resource_get_version(resource);
+    pointer->resource = wl_resource_create(client, &wl_pointer_interface, version, id);
+    if (!pointer->resource) {
+        free(pointer);
+        wl_resource_post_no_memory(resource);
+        return;
+    }
+
+    pointer->display = display;
+    wl_resource_set_implementation(pointer->resource, &pointer_interface, pointer, pointer_destroy_handler);
+    wl_list_insert(&display->pointers, &pointer->link);
+}
+
 static void seat_get_keyboard(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
     owl_display *display = wl_resource_get_user_data(resource);
 
@@ -398,6 +448,7 @@ static void seat_release(struct wl_client *client, struct wl_resource *resource)
 }
 
 static const struct wl_seat_interface seat_interface = {
+    .get_pointer = seat_get_pointer,
     .get_keyboard = seat_get_keyboard,
     .get_touch = seat_get_touch,
     .release = seat_release,
@@ -485,6 +536,48 @@ void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
     }
 }
 
+void owl_seat_set_pointer_focus(
+        owl_display *display,
+        owl_surface *surface,
+        double x,
+        double y
+    ) {
+    if (display->pointer_focus == surface) {
+        return;
+    }
+
+    uint32_t serial = wl_display_next_serial(display->wayland_display);
+
+    if (display->pointer_focus) {
+        struct wl_client *old_client = wl_resource_get_client(display->pointer_focus->resource);
+        owl_pointer *pointer;
+        wl_list_for_each(pointer, &display->pointers, link) {
+            if (wl_resource_get_client(pointer->resource) == old_client) {
+                wl_pointer_send_leave(pointer->resource, serial, display->pointer_focus->resource);
+                if (wl_resource_get_version(pointer->resource) >= 5)
+                    wl_pointer_send_frame(pointer->resource);
+            }
+        }
+    }
+
+    display->pointer_focus = surface;
+    display->cursor_shape = 0;
+    owl_display_request_frame(display);
+
+    if (surface) {
+        struct wl_client *new_client = wl_resource_get_client(surface->resource);
+        owl_pointer *pointer;
+        wl_list_for_each(pointer, &display->pointers, link) {
+            if (wl_resource_get_client(pointer->resource) == new_client) {
+                wl_pointer_send_enter(pointer->resource, serial, surface->resource,
+                                      wl_fixed_from_double(x), wl_fixed_from_double(y));
+                if (wl_resource_get_version(pointer->resource) >= 5)
+                    wl_pointer_send_frame(pointer->resource);
+            }
+        }
+    }
+}
+
 void owl_seat_send_key(owl_display *display, uint32_t key, uint32_t state) {
     if (!display->keyboard_focus) {
         return;
@@ -518,6 +611,25 @@ void owl_seat_send_modifiers(owl_display *display) {
     wl_list_for_each(keyboard, &display->keyboards, link) {
         if (wl_resource_get_client(keyboard->resource) == client) {
             wl_keyboard_send_modifiers(keyboard->resource, serial, depressed, latched, locked, group);
+        }
+    }
+}
+
+void owl_seat_send_pointer_motion(owl_display *display, double x, double y) {
+    if (!display->pointer_focus) {
+        return;
+    }
+
+    struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
+    uint32_t time = get_time_ms();
+
+    owl_pointer *pointer;
+    wl_list_for_each(pointer, &display->pointers, link) {
+        if (wl_resource_get_client(pointer->resource) == client) {
+            wl_pointer_send_motion(pointer->resource, time,
+                                   wl_fixed_from_double(x), wl_fixed_from_double(y));
+            if (wl_resource_get_version(pointer->resource) >= 5)
+                wl_pointer_send_frame(pointer->resource);
         }
     }
 }
