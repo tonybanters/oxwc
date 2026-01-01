@@ -7,6 +7,10 @@ bool server_init(dwc_server *server, const char *config_path);
 void server_run(dwc_server *server, const char *startup_cmd);
 void server_cleanup(dwc_server *server);
 
+dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window);
+void toplevel_destroy(dwc_toplevel *toplevel);
+void toplevel_focus(dwc_toplevel *toplevel);
+
 extern dwc_server *g_server;
 
 #endif
