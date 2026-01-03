@@ -752,6 +752,33 @@ void owl_window_focus(owl_window *window) {
 	owl_xdg_toplevel_send_configure(window, window->width, window->height);
 }
 
+void owl_window_raise(owl_window *window) {
+	if (!window) return;
+	wl_list_remove(&window->link);
+	wl_list_insert(&window->display->windows, &window->link);
+}
+
+void owl_window_move(owl_window *window, int new_x, int new_y) {
+	if (!window) return;
+	window->x = new_x;
+	window->y = new_y;
+}
+
+void owl_window_resize(owl_window *window, int width, int height) {
+	if (!window) return;
+	if (window->xwayland) {
+		window->width = width;
+		window->height = height;
+		return;
+	}
+	owl_xdg_toplevel_send_configure(window, width, height);
+}
+
+void owl_window_close(owl_window *window) {
+	if (!window) return;
+	owl_xdg_toplevel_send_close(window);
+}
+
 static struct wl_global *xdg_wm_base_global = NULL;
 
 static void xdg_toplevel_destroy(struct wl_client *client, struct wl_resource *resource) {
