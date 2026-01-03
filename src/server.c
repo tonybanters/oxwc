@@ -53,6 +53,13 @@ static void spawn_terminal(dwc_server *server) {
 	spawn_cmd(server, term);
 }
 
+static void killclient(dwc_server *server) {
+	dwc_toplevel *focused = get_focused(server);
+	if (focused) {
+		owl_window_close(focused->window);
+	}
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
@@ -229,6 +236,9 @@ bool server_dispatch(
 		break;
 	case ACTION_SPAWN_TERMINAL:
 		spawn_terminal(server);
+		break;
+	case ACTION_KILL:
+		killclient(server);
 		break;
 	case ACTION_QUIT:
 		owl_display_terminate(server->display);
