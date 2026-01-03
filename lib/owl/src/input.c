@@ -31,6 +31,8 @@ static uint32_t get_time_ms(void) {
     return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
+void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value);
+
 static int open_restricted(const char *path, int flags, void *user_data) {
     owl_display *display = user_data;
     int fd = owl_session_open_device(display, path);
@@ -304,6 +306,17 @@ static void handle_pointer_button(owl_display *display, struct libinput_event_po
                    libinput_event_pointer_get_button_state(event));
 }
 
+static void handle_pointer_axis(owl_display *display, struct libinput_event_pointer *event) {
+    if (libinput_event_pointer_has_axis(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL)) {
+        double value = libinput_event_pointer_get_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
+        owl_seat_send_pointer_axis(display, WL_POINTER_AXIS_VERTICAL_SCROLL, value);
+    }
+    if (libinput_event_pointer_has_axis(event, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL)) {
+        double value = libinput_event_pointer_get_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL);
+        owl_seat_send_pointer_axis(display, WL_POINTER_AXIS_HORIZONTAL_SCROLL, value);
+    }
+}
+
 static int handle_libinput_event(int fd, uint32_t mask, void *data) {
     owl_display *display = data;
 
@@ -325,6 +338,9 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
                 break;
             case LIBINPUT_EVENT_POINTER_BUTTON:
                 handle_pointer_button(display, libinput_event_get_pointer_event(event));
+                break;
+            case LIBINPUT_EVENT_POINTER_AXIS:
+                handle_pointer_axis(display, libinput_event_get_pointer_event(event));
                 break;
             default:
                 break;
@@ -776,3 +792,22 @@ void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_
         }
     }
 }
+
+void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value) {
+    if (!display->pointer_focus) {
+        return;
+    }
+
+    struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
+    uint32_t time = get_time_ms();
+
+    owl_pointer *pointer;
+    wl_list_for_each(pointer, &display->pointers, link) {
+        if (wl_resource_get_client(pointer->resource) == client) {
+            wl_pointer_send_axis(pointer->resource, time, axis, wl_fixed_from_double(value));
+            if (wl_resource_get_version(pointer->resource) >= 5)
+                wl_pointer_send_frame(pointer->resource);
+        }
+    }
+}
+
