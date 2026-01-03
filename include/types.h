@@ -36,6 +36,7 @@ struct dwc_server {
 	uint32_t resize_edges;
 
 	int ipc_fd;
+	char *ipc_path;
 };
 
 #endif

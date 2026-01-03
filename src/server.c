@@ -12,10 +12,46 @@
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
 
+/**
+ * signalfd needs SIGTERM/SIGINT/SIGCHLD blocked and the blocked mask survives
+ * fork+exec. call between fork and exec or spawned apps never get those signals
+ */
+static void reset_child_signals(void) {
+	sigset_t mask;
+	sigemptyset(&mask);
+	sigprocmask(SIG_SETMASK, &mask, NULL);
+	signal(SIGPIPE, SIG_DFL);
+}
+
 static dwc_toplevel *get_focused(dwc_server *server) {
 }
 
 dwc_server *g_server = NULL;
+
+static void set_child_env(dwc_server *server) {
+	setenv("WAYLAND_DISPLAY", owl_display_get_socket(server->display), 1);
+	setenv("XDG_SESSION_TYPE", "wayland", 1);
+	setenv("XDG_CURRENT_DESKTOP", "dwc", 1);
+	setenv("TERM", "xterm-256color", 1);
+	setenv("COLORTERM", "truecolor", 1);
+	if (server->ipc_path) setenv("DWC_SOCKET", server->ipc_path, 1);
+}
+
+static void spawn_cmd(dwc_server *server, const char *cmd) {
+	if (!cmd) return;
+	if (fork() == 0) {
+		setsid();
+		reset_child_signals();
+		set_child_env(server);
+		execl("/bin/sh", "/bin/sh", "-c", cmd, NULL);
+		_exit(1);
+	}
+}
+
+static void spawn_terminal(dwc_server *server) {
+	const char *term = server->config.terminal ? server->config.terminal : "foot";
+	spawn_cmd(server, term);
+}
 
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
@@ -127,6 +163,7 @@ void server_run(dwc_server *server, const char *startup_cmd) {
 	if (!startup_cmd) {
 		startup_cmd = server->config.startup_cmd;
 	}
+	spawn_cmd(server, startup_cmd);
 
 	fprintf(stderr, "dwc: running on %s\n", owl_display_get_socket(server->display));
 	owl_display_run(server->display);
@@ -187,6 +224,12 @@ bool server_dispatch(
         const char *str_arg
     ) {
 	switch (action) {
+	case ACTION_SPAWN:
+		spawn_cmd(server, str_arg);
+		break;
+	case ACTION_SPAWN_TERMINAL:
+		spawn_terminal(server);
+		break;
 	case ACTION_QUIT:
 		owl_display_terminate(server->display);
 		break;
