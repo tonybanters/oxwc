@@ -510,11 +510,41 @@ static void keyboard_destroy_handler(struct wl_resource *resource) {
     }
 }
 
+static void pointer_set_cursor(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial,
+        struct wl_resource *surface_resource,
+        int32_t hotspot_x,
+        int32_t hotspot_y
+    ) {
+
+    owl_pointer *pointer = wl_resource_get_user_data(resource);
+
+    owl_display *display = pointer->display;
+
+    if (!surface_resource) {
+        display->cursor_surface = NULL;
+        display->cursor_hidden = true;
+        owl_display_request_frame(display);
+        return;
+    }
+
+    owl_surface *cursor_surface = owl_surface_from_resource(surface_resource);
+
+    display->cursor_surface = cursor_surface;
+    display->cursor_hotspot_x = hotspot_x;
+    display->cursor_hotspot_y = hotspot_y;
+    display->cursor_hidden = false;
+    owl_display_request_frame(display);
+}
+
 static void pointer_release(struct wl_client *client, struct wl_resource *resource) {
     wl_resource_destroy(resource);
 }
 
 static const struct wl_pointer_interface pointer_interface = {
+    .set_cursor = pointer_set_cursor,
     .release = pointer_release,
 };
 
