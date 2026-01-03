@@ -16,6 +16,7 @@ bool server_dispatch(
 dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window);
 void toplevel_destroy(dwc_toplevel *toplevel);
 void toplevel_focus(dwc_toplevel *toplevel);
+dwc_toplevel *toplevel_at(dwc_server *server, int x, int y);
 
 extern dwc_server *g_server;
 

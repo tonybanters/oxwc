@@ -141,6 +141,21 @@ static bool on_key_press(owl_display *display, owl_input *input, void *data) {
 	return handle_test_keys(server, input->keysym, input->keysym_base, input->modifiers);
 }
 
+static bool on_button_press(owl_display *display, owl_input *input, void *data) {
+	dwc_server *server = data;
+	int x = input->pointer_x;
+	int y = input->pointer_y;
+
+	dwc_toplevel *toplevel = toplevel_at(server, x, y);
+
+	uint32_t relevant_mods = OWL_MOD_SHIFT | OWL_MOD_CTRL | OWL_MOD_ALT | OWL_MOD_SUPER;
+	uint32_t mods = input->modifiers & relevant_mods;
+	if (!server->config.modkey || mods != server->config.modkey || toplevel->is_fullscreen) {
+		return false;
+	}
+	return true;
+}
+
 bool server_init(dwc_server *server, const char *config_path) {
 	memset(server, 0, sizeof(dwc_server));
 	server->ipc_fd = -1;
@@ -156,6 +171,7 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
+	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
 
 	int output_count = 0;
 	owl_output **outputs = owl_display_get_outputs(server->display, &output_count);
@@ -221,6 +237,22 @@ void toplevel_focus(dwc_toplevel *toplevel) {
 
 	dwc_server *server = toplevel->server;
 	owl_window_focus(toplevel->window);
+}
+
+static bool toplevel_contains(dwc_toplevel *toplevel, int x, int y) {
+	int wx = toplevel->window->x;
+	int wy = toplevel->window->y;
+	int ww = toplevel->window->width;
+	int wh = toplevel->window->height;
+	return x >= wx && x < wx + ww && y >= wy && y < wy + wh;
+}
+
+/**
+ * checks fullscreen first, then floating, then tiled
+ */
+dwc_toplevel *toplevel_at(dwc_server *server, int x, int y) {
+	dwc_toplevel *toplevel;
+	return NULL;
 }
 
 
