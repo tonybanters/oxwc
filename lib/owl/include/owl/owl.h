@@ -48,6 +48,12 @@ typedef enum {
 	OWL_INPUT_EVENT_POINTER_MOTION,
 } owl_input_event;
 
+typedef enum {
+	OWL_OUTPUT_EVENT_CONNECT,
+	OWL_OUTPUT_EVENT_DISCONNECT,
+	OWL_OUTPUT_EVENT_MODE_CHANGE,
+} owl_output_event;
+
 typedef struct owl_surface owl_surface;
 typedef struct owl_shm_pool owl_shm_pool;
 typedef struct owl_shm_buffer owl_shm_buffer;
@@ -118,6 +124,7 @@ typedef struct owl_window {
 
 typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
+typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
 
 owl_display *owl_display_create(void);
 void owl_display_destroy(owl_display *display);
@@ -146,6 +153,12 @@ void owl_set_input_callback(
         owl_display *display,
         owl_input_event type,
         owl_input_callback callback,
+        void *data
+    );
+void owl_set_output_callback(
+        owl_display *display,
+        owl_output_event type,
+        owl_output_callback callback,
         void *data
     );
 

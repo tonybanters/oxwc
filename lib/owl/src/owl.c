@@ -73,6 +73,21 @@ void owl_set_input_callback(
 	display->input_callback_count[type]++;
 }
 
+void owl_set_output_callback(
+        owl_display *display,
+        owl_output_event type,
+        owl_output_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type > OWL_OUTPUT_EVENT_MODE_CHANGE) return;
+
+	int count = display->output_callback_count[type];
+
+	display->output_callbacks[type][count].callback = callback;
+	display->output_callbacks[type][count].data = data;
+	display->output_callback_count[type]++;
+}
+
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
@@ -97,6 +112,18 @@ bool owl_invoke_input_callback(owl_display *display, owl_input_event type, owl_i
 		}
 	}
 	return handled;
+}
+
+void owl_invoke_output_callback(owl_display *display, owl_output_event type, owl_output *output) {
+	if (!display || type < 0 || type > OWL_OUTPUT_EVENT_MODE_CHANGE) return;
+
+	int count = display->output_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		output_callback_entry *entry = &display->output_callbacks[type][i];
+		if (entry->callback) {
+			entry->callback(display, output, entry->data);
+		}
+	}
 }
 
 static void shm_pool_unref(owl_shm_pool *pool) {
@@ -1228,6 +1255,7 @@ static void setup_connector(
 		owl_output *output = create_output(display, connector, crtc);
 		if (output) {
 			display->outputs[display->output_count++] = output;
+			owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_CONNECT, output);
 		}
 	}
 
@@ -1294,6 +1322,7 @@ void owl_output_cleanup(owl_display *display) {
 	}
 
 	for (int i = 0; i < display->output_count; i++) {
+		owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_DISCONNECT, display->outputs[i]);
 		destroy_output(display->outputs[i]);
 		display->outputs[i] = NULL;
 	}
