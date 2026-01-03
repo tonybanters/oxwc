@@ -75,6 +75,7 @@ executable(
   files(
     'src/main.c',
     'src/server.c',
+    'src/config.c',
   ),
   include_directories: include_directories('include'),
   dependencies: [owl_dep, wayland_server, xkbcommon, libm],

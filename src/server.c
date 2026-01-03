@@ -61,6 +61,9 @@ bool server_init(dwc_server *server, const char *config_path) {
 }
 
 void server_run(dwc_server *server, const char *startup_cmd) {
+	if (!startup_cmd) {
+		startup_cmd = server->config.startup_cmd;
+	}
 
 	fprintf(stderr, "dwc: running on %s\n", owl_display_get_socket(server->display));
 	owl_display_run(server->display);

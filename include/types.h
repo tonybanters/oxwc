@@ -23,6 +23,8 @@ struct dwc_toplevel {
 struct dwc_server {
 	owl_display *display;
 
+	dwc_config config;
+
 	dwc_toplevel *toplevels;
 	int toplevel_count;
 
