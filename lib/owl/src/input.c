@@ -731,6 +731,8 @@ void owl_seat_set_pointer_focus(
     }
 
     display->pointer_focus = surface;
+    display->cursor_surface = NULL;
+    display->cursor_hidden = false;
     display->cursor_shape = 0;
     owl_display_request_frame(display);
 
