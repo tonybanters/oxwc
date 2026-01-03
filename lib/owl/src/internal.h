@@ -252,6 +252,7 @@ void owl_seat_set_pointer_focus(
 void owl_seat_send_key(owl_display *display, uint32_t key, uint32_t state);
 void owl_seat_send_modifiers(owl_display *display);
 void owl_seat_send_pointer_motion(owl_display *display, double x, double y);
+void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_t state);
 
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
 void owl_render_surface(

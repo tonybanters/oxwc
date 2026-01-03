@@ -268,6 +268,42 @@ static void handle_pointer_motion(owl_display *display, struct libinput_event_po
     pointer_moved(display);
 }
 
+static void pointer_button(
+        owl_display *display,
+        uint32_t button,
+        enum libinput_button_state state
+    ) {
+    struct owl_input input = {
+        .keycode = 0,
+        .keysym = 0,
+        .modifiers = display->modifier_state,
+        .button = button,
+        .pointer_x = (int)display->pointer_x,
+        .pointer_y = (int)display->pointer_y,
+    };
+
+    owl_input_event event_type = state == LIBINPUT_BUTTON_STATE_PRESSED
+        ? OWL_INPUT_EVENT_BUTTON_PRESS : OWL_INPUT_EVENT_BUTTON_RELEASE;
+
+    if (display->popup_grab_swallow_release && state == LIBINPUT_BUTTON_STATE_RELEASED) {
+        display->popup_grab_swallow_release = false;
+        return;
+    }
+
+    if (owl_invoke_input_callback(display, event_type, &input)) {
+        return;
+    }
+
+    uint32_t wl_state = state == LIBINPUT_BUTTON_STATE_PRESSED
+        ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+    owl_seat_send_pointer_button(display, button, wl_state);
+}
+
+static void handle_pointer_button(owl_display *display, struct libinput_event_pointer *event) {
+    pointer_button(display, libinput_event_pointer_get_button(event),
+                   libinput_event_pointer_get_button_state(event));
+}
+
 static int handle_libinput_event(int fd, uint32_t mask, void *data) {
     owl_display *display = data;
 
@@ -286,6 +322,9 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
                 break;
             case LIBINPUT_EVENT_POINTER_MOTION:
                 handle_pointer_motion(display, libinput_event_get_pointer_event(event));
+                break;
+            case LIBINPUT_EVENT_POINTER_BUTTON:
+                handle_pointer_button(display, libinput_event_get_pointer_event(event));
                 break;
             default:
                 break;
@@ -713,6 +752,25 @@ void owl_seat_send_pointer_motion(owl_display *display, double x, double y) {
         if (wl_resource_get_client(pointer->resource) == client) {
             wl_pointer_send_motion(pointer->resource, time,
                                    wl_fixed_from_double(x), wl_fixed_from_double(y));
+            if (wl_resource_get_version(pointer->resource) >= 5)
+                wl_pointer_send_frame(pointer->resource);
+        }
+    }
+}
+
+void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_t state) {
+    if (!display->pointer_focus) {
+        return;
+    }
+
+    struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
+    uint32_t serial = wl_display_next_serial(display->wayland_display);
+    uint32_t time = get_time_ms();
+
+    owl_pointer *pointer;
+    wl_list_for_each(pointer, &display->pointers, link) {
+        if (wl_resource_get_client(pointer->resource) == client) {
+            wl_pointer_send_button(pointer->resource, serial, time, button, state);
             if (wl_resource_get_version(pointer->resource) >= 5)
                 wl_pointer_send_frame(pointer->resource);
         }
