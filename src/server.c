@@ -37,6 +37,67 @@ static void on_window_destroy(owl_display *display, owl_window *window, void *da
 	}
 }
 
+static bool handle_test_keys(
+        dwc_server *server,
+        uint32_t keysym,
+        uint32_t keysym_base,
+        uint32_t modifiers
+    ) {
+	if (!(modifiers & OWL_MOD_ALT)) return false;
+	bool shift = modifiers & OWL_MOD_SHIFT;
+
+	if (keysym_base >= XKB_KEY_1 && keysym_base <= XKB_KEY_9) {
+		if (shift) return server_dispatch(server, ACTION_MOVE_TO_TAG, keysym_base - XKB_KEY_1, NULL);
+		return server_dispatch(server, ACTION_VIEW_TAG, keysym_base - XKB_KEY_1, NULL);
+	}
+
+	switch (xkb_keysym_to_lower(keysym)) {
+	case XKB_KEY_Return:
+		return server_dispatch(server, ACTION_SPAWN_TERMINAL, 0, NULL);
+	case XKB_KEY_q:
+		if (shift) return server_dispatch(server, ACTION_QUIT, 0, NULL);
+		return server_dispatch(server, ACTION_KILL, 0, NULL);
+	case XKB_KEY_j:
+		if (shift) return server_dispatch(server, ACTION_MOVE_NEXT, 0, NULL);
+		return server_dispatch(server, ACTION_FOCUS_NEXT, 0, NULL);
+	case XKB_KEY_k:
+		if (shift) return server_dispatch(server, ACTION_MOVE_PREV, 0, NULL);
+		return server_dispatch(server, ACTION_FOCUS_PREV, 0, NULL);
+	case XKB_KEY_h:
+		return server_dispatch(server, ACTION_ADJUST_MASTER_FACTOR, -5, NULL);
+	case XKB_KEY_l:
+		return server_dispatch(server, ACTION_ADJUST_MASTER_FACTOR, 5, NULL);
+	case XKB_KEY_i:
+		return server_dispatch(server, ACTION_INC_NUM_MASTER, 1, NULL);
+	case XKB_KEY_d:
+		return server_dispatch(server, ACTION_INC_NUM_MASTER, -1, NULL);
+	case XKB_KEY_f:
+		return server_dispatch(server, ACTION_TOGGLE_FULLSCREEN, 0, NULL);
+	case XKB_KEY_space:
+		return server_dispatch(server, ACTION_TOGGLE_FLOATING, 0, NULL);
+	case XKB_KEY_comma:
+		if (shift) return server_dispatch(server, ACTION_MOVE_TO_MONITOR, -1, NULL);
+		return server_dispatch(server, ACTION_FOCUS_MONITOR, -1, NULL);
+	case XKB_KEY_period:
+		if (shift) return server_dispatch(server, ACTION_MOVE_TO_MONITOR, 1, NULL);
+		return server_dispatch(server, ACTION_FOCUS_MONITOR, 1, NULL);
+	case XKB_KEY_g:
+		return server_dispatch(server, ACTION_TOGGLE_GAPS, 0, NULL);
+	case XKB_KEY_n:
+		return server_dispatch(server, ACTION_CYCLE_LAYOUT, 0, NULL);
+	case XKB_KEY_r:
+		return server_dispatch(server, ACTION_TOGGLE_WIDTH, 1, NULL);
+	case XKB_KEY_m:
+		return server_dispatch(server, ACTION_MAXIMIZE, 0, NULL);
+	default:
+		return false;
+	}
+}
+static bool on_key_press(owl_display *display, owl_input *input, void *data) {
+	dwc_server *server = data;
+	return handle_test_keys(server, input->keysym, input->keysym_base, input->modifiers);
+}
+
 bool server_init(dwc_server *server, const char *config_path) {
 	memset(server, 0, sizeof(dwc_server));
 	server->ipc_fd = -1;
@@ -50,6 +111,8 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_CREATE, on_window_create, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
+
+	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
 
 	int output_count = 0;
 	owl_output **outputs = owl_display_get_outputs(server->display, &output_count);
@@ -114,4 +177,23 @@ void toplevel_focus(dwc_toplevel *toplevel) {
 
 	dwc_server *server = toplevel->server;
 	owl_window_focus(toplevel->window);
+}
+
+
+bool server_dispatch(
+        dwc_server *server,
+        dwc_action action,
+        int32_t int_arg,
+        const char *str_arg
+    ) {
+	switch (action) {
+	case ACTION_QUIT:
+		owl_display_terminate(server->display);
+		break;
+	case ACTION_LUA:
+	case ACTION_NONE:
+	case ACTION_COUNT:
+		return false;
+	}
+	return true;
 }
