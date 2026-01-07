@@ -1295,6 +1295,24 @@ static void setup_connector(
 	drmModeFreeEncoder(encoder);
 }
 
+static void remove_output(owl_display *display, int index) {
+	owl_output *output = display->outputs[index];
+	if (display->pointer_output == output) display->pointer_output = NULL;
+
+	owl_window *window;
+	wl_list_for_each(window, &display->windows, link) {
+		if (window->output == output) window->output = NULL;
+	}
+	owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_DISCONNECT, output);
+	destroy_output(output);
+
+	for (int i = index; i < display->output_count - 1; i++) {
+		display->outputs[i] = display->outputs[i + 1];
+	}
+	display->output_count--;
+	display->outputs[display->output_count] = NULL;
+}
+
 /**
  * adds outputs for new connectors and drops disconnected ones
  * used at startup and on hotplug
@@ -1332,7 +1350,29 @@ static void scan_connectors(owl_display *display) {
 		drmModeFreeConnector(connector);
 	}
 
+	for (int i = display->output_count - 1; i >= 0; i--) {
+		if (!still_connected[i]) {
+			remove_output(display, i);
+		}
+	}
+
 	drmModeFreeResources(resources);
+}
+
+static int handle_drm_hotplug(int fd, uint32_t mask, void *data) {
+	owl_display *display = data;
+
+	struct udev_device *device = udev_monitor_receive_device(display->drm_monitor);
+	if (!device) return 0;
+
+	const char *action = udev_device_get_action(device);
+	if (action && strcmp(action, "change") == 0) {
+		scan_connectors(display);
+		owl_display_request_frame(display);
+	}
+
+	udev_device_unref(device);
+	return 0;
 }
 
 void owl_output_init(owl_display *display) {
@@ -1342,6 +1382,16 @@ void owl_output_init(owl_display *display) {
 	if (!display->udev) {
 		display->udev = udev_new();
 	}
+	if (display->udev) {
+		display->drm_monitor = udev_monitor_new_from_netlink(display->udev, "udev");
+	}
+	if (display->drm_monitor) {
+		udev_monitor_filter_add_match_subsystem_devtype(display->drm_monitor, "drm", NULL);
+		udev_monitor_enable_receiving(display->drm_monitor);
+		display->drm_monitor_source = wl_event_loop_add_fd(display->event_loop,
+			udev_monitor_get_fd(display->drm_monitor), WL_EVENT_READABLE,
+			handle_drm_hotplug, display);
+	}
 }
 
 void owl_output_cleanup(owl_display *display) {
@@ -1350,6 +1400,7 @@ void owl_output_cleanup(owl_display *display) {
 		display->drm_monitor_source = NULL;
 	}
 	if (display->drm_monitor) {
+		udev_monitor_unref(display->drm_monitor);
 		display->drm_monitor = NULL;
 	}
 
