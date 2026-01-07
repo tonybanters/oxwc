@@ -1114,6 +1114,35 @@ void owl_display_request_frame(owl_display *display) {
 	}
 }
 
+static void wl_output_release(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct wl_output_interface output_impl = {
+	.release = wl_output_release,
+};
+
+static void wl_output_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_output *output = data;
+	uint32_t bound_version = version < 4 ? version : 4;
+
+	struct wl_resource *resource = wl_resource_create(client, &wl_output_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	if (bound_version >= 4) {
+		wl_output_send_name(resource, output->name);
+		wl_output_send_description(resource, output->name);
+	}
+}
+
 static owl_output *create_output(
         owl_display *display,
         drmModeConnector *connector,
@@ -1162,6 +1191,9 @@ static owl_output *create_output(
 		free(output);
 		return NULL;
 	}
+
+	output->wl_output_global = wl_global_create(display->wayland_display,
+		&wl_output_interface, 4, output, wl_output_bind);
 
 	if (!output->wl_output_global) {
 		eglDestroySurface(display->egl_display, output->egl_surface);
