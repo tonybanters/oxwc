@@ -937,6 +937,28 @@ static void xdg_surface_get_toplevel(
 	xdg_surface_send_configure(window->xdg_surface_resource, configure_serial++);
 }
 
+static void xdg_surface_set_window_geometry(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	window->geometry_x = x;
+	window->geometry_y = y;
+	window->geometry_width = width;
+	window->geometry_height = height;
+
+	debug("GEOM window=%p app_id=%s geom=(%d,%d %dx%d) window_pos=(%d,%d) window_size=(%dx%d)\n",
+	      (void *)window, window->app_id ? window->app_id : "?",
+	      x, y, width, height,
+	      window->x, window->y, window->width, window->height);
+}
+
 static void xdg_surface_ack_configure(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -957,6 +979,7 @@ static void xdg_surface_ack_configure(
 static const struct xdg_surface_interface xdg_surf_interface = {
 	.destroy = xdg_surface_destroy,
 	.get_toplevel = xdg_surface_get_toplevel,
+	.set_window_geometry = xdg_surface_set_window_geometry,
 	.ack_configure = xdg_surface_ack_configure,
 };
 
