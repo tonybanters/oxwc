@@ -1440,6 +1440,21 @@ static struct wl_listener client_created_listener = {
 	.notify = client_created,
 };
 
+static bool drm_has_connected_output(int fd) {
+	drmModeRes *resources = drmModeGetResources(fd);
+	if (!resources) return false;
+
+	bool connected = false;
+	for (int i = 0; i < resources->count_connectors && !connected; i++) {
+		drmModeConnector *connector = drmModeGetConnector(fd, resources->connectors[i]);
+		if (!connector) continue;
+		connected = connector->connection == DRM_MODE_CONNECTED && connector->count_modes > 0;
+		drmModeFreeConnector(connector);
+	}
+	drmModeFreeResources(resources);
+	return connected;
+}
+
 /**
  * picks the first card with a monitor plugged in, so an unused igpu on card0
  * doesn't win. falls back to the first usable card if nothing is connected
@@ -1458,6 +1473,11 @@ static int open_drm_device(owl_display *display) {
 		if (drmGetCap(fd, DRM_CAP_DUMB_BUFFER, &has_dumb) < 0 || !has_dumb) {
 			owl_session_close_device(display, fd);
 			continue;
+		}
+
+		if (drm_has_connected_output(fd)) {
+			if (fallback >= 0) owl_session_close_device(display, fallback);
+			return fd;
 		}
 
 		if (fallback < 0) {
