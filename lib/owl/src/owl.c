@@ -1659,6 +1659,7 @@ void owl_display_destroy(owl_display *display) {
 	owl_seat_cleanup(display);
 	owl_input_cleanup(display);
 	owl_output_cleanup(display);
+	if (display->drm_event_source) wl_event_source_remove(display->drm_event_source);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);
 	if (display->gbm_device) gbm_device_destroy(display->gbm_device);
