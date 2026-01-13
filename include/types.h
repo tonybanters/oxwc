@@ -15,6 +15,7 @@ struct dwc_toplevel {
 	owl_window *window;
 	owl_output *output;
 	bool is_fullscreen;
+	bool is_floating;
 	int preset_index;
 	dwc_toplevel *next;
 	dwc_toplevel *prev;

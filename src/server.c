@@ -28,6 +28,13 @@ static dwc_toplevel *get_focused(dwc_server *server) {
 
 dwc_server *g_server = NULL;
 
+static bool is_visible(dwc_toplevel *toplevel) {
+}
+
+static bool is_focusable_on(dwc_toplevel *toplevel, owl_output *output) {
+	return is_visible(toplevel) && toplevel->output == output && !toplevel->is_fullscreen;
+}
+
 static void set_child_env(dwc_server *server) {
 	setenv("WAYLAND_DISPLAY", owl_display_get_socket(server->display), 1);
 	setenv("XDG_SESSION_TYPE", "wayland", 1);
@@ -60,12 +67,48 @@ static void killclient(dwc_server *server) {
 	}
 }
 
+static void focus_next(dwc_server *server) {
+	dwc_toplevel *focused = get_focused(server);
+	dwc_toplevel *target = NULL;
+	for (dwc_toplevel *t = focused->next; t; t = t->next) {
+		if (is_focusable_on(t, focused->output)) { target = t; break; }
+	}
+	if (!target) {
+		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+			if (is_focusable_on(t, focused->output)) { target = t; break; }
+		}
+	}
+	if (target && target != focused) {
+		toplevel_focus(target);
+	}
+}
+
+static void focus_prev(dwc_server *server) {
+	dwc_toplevel *focused = get_focused(server);
+	dwc_toplevel *target = NULL;
+	for (dwc_toplevel *t = focused->prev; t; t = t->prev) {
+		if (is_focusable_on(t, focused->output)) { target = t; break; }
+	}
+	if (!target) {
+		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+			if (is_focusable_on(t, focused->output)) target = t;
+		}
+	}
+	if (target && target != focused) {
+		toplevel_focus(target);
+	}
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
 	if (!toplevel) return;
 
 	window->user_data = toplevel;
+
+	if (is_visible(toplevel)) {
+		toplevel_focus(toplevel);
+	}
 }
 
 static void on_window_map(owl_display *display, owl_window *window, void *data) {
@@ -252,6 +295,14 @@ static bool toplevel_contains(dwc_toplevel *toplevel, int x, int y) {
  */
 dwc_toplevel *toplevel_at(dwc_server *server, int x, int y) {
 	dwc_toplevel *toplevel;
+	for (toplevel = server->toplevels; toplevel; toplevel = toplevel->next) {
+		if (is_visible(toplevel) && toplevel->is_fullscreen && toplevel_contains(toplevel, x, y))
+			return toplevel;
+	}
+	for (toplevel = server->toplevels; toplevel; toplevel = toplevel->next) {
+		if (is_visible(toplevel) && toplevel->is_floating && toplevel_contains(toplevel, x, y))
+			return toplevel;
+	}
 	return NULL;
 }
 
@@ -274,6 +325,12 @@ bool server_dispatch(
 		break;
 	case ACTION_QUIT:
 		owl_display_terminate(server->display);
+		break;
+	case ACTION_FOCUS_NEXT:
+		focus_next(server);
+		break;
+	case ACTION_FOCUS_PREV:
+		focus_prev(server);
 		break;
 	case ACTION_LUA:
 	case ACTION_NONE:
