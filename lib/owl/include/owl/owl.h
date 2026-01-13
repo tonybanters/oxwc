@@ -54,6 +54,12 @@ typedef enum {
 	OWL_OUTPUT_EVENT_MODE_CHANGE,
 } owl_output_event;
 
+typedef enum {
+	OWL_RENDER_TARGET_OUTPUT,
+	OWL_RENDER_TARGET_SCREENCAST,
+	OWL_RENDER_TARGET_SCREENSHOT,
+} owl_render_target;
+
 typedef struct owl_surface owl_surface;
 typedef struct owl_shm_pool owl_shm_pool;
 typedef struct owl_shm_buffer owl_shm_buffer;
@@ -125,6 +131,7 @@ typedef struct owl_window {
 typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
+typedef void (*owl_render_callback)(owl_display *display, owl_window *window, void *data);
 
 owl_display *owl_display_create(void);
 void owl_display_destroy(owl_display *display);
@@ -162,5 +169,17 @@ void owl_set_output_callback(
         owl_output_callback callback,
         void *data
     );
+
+void owl_render_rect(
+        int x,
+        int y,
+        int w,
+        int h,
+        float r,
+        float g,
+        float b,
+        float a
+    );
+void owl_set_render_callback(owl_display *display, owl_render_callback callback, void *data);
 
 #endif

@@ -275,6 +275,31 @@ void owl_render_cleanup(owl_display *display) {
 	}
 }
 
+void owl_render_rect(
+        int x,
+        int y,
+        int w,
+        int h,
+        float r,
+        float g,
+        float b,
+        float a
+    ) {
+    glUseProgram(solid_shader_program);
+
+    glUniform2f(solid_uniform_screen_size, (float)current_screen_width, (float)current_screen_height);
+    glUniform4f(solid_uniform_color, r, g, b, a);
+
+    glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+    glEnableVertexAttribArray(solid_attr_position);
+    glVertexAttribPointer(solid_attr_position, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    glDisableVertexAttribArray(solid_attr_position);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 	if (!surface || !surface->current.buffer)
 		return 0;
@@ -393,6 +418,9 @@ static void render_windows(owl_display *display, owl_output *output, bool fullsc
         if (window->fullscreen != fullscreen) {
             continue;
         }
+        if (display->render_callback) {
+            display->render_callback(display, window, display->render_callback_data);
+        }
     }
 }
 
@@ -401,6 +429,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     if (output->page_flip_pending || output->powered_off) {
         return;
     }
+
+    display->current_render_target = OWL_RENDER_TARGET_OUTPUT;
 
     if (!eglMakeCurrent(display->egl_display, output->egl_surface,
                         output->egl_surface, display->egl_context)) {
@@ -434,6 +464,7 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     bool has_pending_screencopy = false;
 
     if (has_pending_screencopy && !display->locked) {
+        display->current_render_target = OWL_RENDER_TARGET_SCREENSHOT;
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -442,6 +473,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         owl_window *sc_window;
 
         glDisable(GL_BLEND);
+
+        display->current_render_target = OWL_RENDER_TARGET_OUTPUT;
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -493,4 +526,10 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     output->page_flip_pending = true;
 
     owl_surface_send_frame_done(display, get_time_ms());
+}
+
+void owl_set_render_callback(owl_display *display, owl_render_callback callback, void *data) {
+    if (!display) return;
+    display->render_callback = callback;
+    display->render_callback_data = data;
 }

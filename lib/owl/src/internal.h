@@ -194,6 +194,8 @@ struct owl_display {
 
 	struct udev_monitor *drm_monitor;
 	struct wl_event_source *drm_monitor_source;
+
+	owl_render_callback render_callback;
 	void *render_callback_data;
 
 	struct wl_global *screencopy_manager_global;
@@ -218,6 +220,8 @@ struct owl_display {
 	struct wl_global *session_lock_manager_global;
 	int lock_surface_count;
 	bool locked;
+
+	owl_render_target current_render_target;
 };
 
 void owl_output_init(owl_display *display);
