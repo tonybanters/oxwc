@@ -7,8 +7,21 @@
 #include <xkbcommon/xkbcommon.h>
 #include "config.h"
 
+typedef struct {
+	int x, y, w, h;
+} rect;
+
 typedef struct dwc_toplevel dwc_toplevel;
 typedef struct dwc_server dwc_server;
+
+#define DWC_MAX_OUTPUTS 8
+
+typedef struct {
+	owl_output *output;
+	int scroll_offset;
+	dwc_toplevel *focused;
+	dwc_toplevel *gesture_start_focused;
+} dwc_output_state;
 
 struct dwc_toplevel {
 	dwc_server *server;
@@ -16,6 +29,10 @@ struct dwc_toplevel {
 	owl_output *output;
 	bool is_fullscreen;
 	bool is_floating;
+	int float_x;
+	int float_y;
+	int float_w;
+	int float_h;
 	int preset_index;
 	dwc_toplevel *next;
 	dwc_toplevel *prev;
@@ -30,6 +47,8 @@ struct dwc_server {
 	int toplevel_count;
 
 	bool gaps_enabled;
+
+	dwc_output_state output_states[DWC_MAX_OUTPUTS];
 	int output_count;
 	owl_output *active_output;
 	dwc_toplevel *grabbed;

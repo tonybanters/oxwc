@@ -18,6 +18,8 @@ void toplevel_destroy(dwc_toplevel *toplevel);
 void toplevel_focus(dwc_toplevel *toplevel);
 dwc_toplevel *toplevel_at(dwc_server *server, int x, int y);
 
+void arrange(dwc_server *server);
+
 extern dwc_server *g_server;
 
 #endif

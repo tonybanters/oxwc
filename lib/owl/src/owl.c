@@ -806,6 +806,11 @@ void owl_window_close(owl_window *window) {
 	owl_xdg_toplevel_send_close(window);
 }
 
+void owl_window_set_tiled(owl_window *window, bool tiled) {
+	if (!window) return;
+	window->tiled = tiled;
+}
+
 static struct wl_global *xdg_wm_base_global = NULL;
 
 static void xdg_toplevel_destroy(struct wl_client *client, struct wl_resource *resource) {
