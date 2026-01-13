@@ -848,6 +848,22 @@ static void xdg_toplevel_set_app_id(
 	debug("APPID window=%p app_id=\"%s\"\n", (void *)window, app_id ? app_id : "");
 }
 
+static void xdg_toplevel_set_max_size(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t width,
+        int32_t height
+    ) {
+}
+
+static void xdg_toplevel_set_min_size(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t width,
+        int32_t height
+    ) {
+}
+
 static void xdg_toplevel_set_maximized(struct wl_client *client, struct wl_resource *resource) {
 }
 
@@ -862,6 +878,8 @@ static const struct xdg_toplevel_interface toplevel_interface = {
 	.set_parent = xdg_toplevel_set_parent,
 	.set_title = xdg_toplevel_set_title,
 	.set_app_id = xdg_toplevel_set_app_id,
+	.set_max_size = xdg_toplevel_set_max_size,
+	.set_min_size = xdg_toplevel_set_min_size,
 	.set_maximized = xdg_toplevel_set_maximized,
 	.unset_maximized = xdg_toplevel_unset_maximized,
 	.set_minimized = xdg_toplevel_set_minimized,
