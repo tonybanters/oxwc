@@ -43,6 +43,13 @@ static void debug(const char *fmt, ...) {
 	}
 }
 
+static int handle_signal(int signal_number, void *data) {
+	owl_display *display = data;
+	fprintf(stderr, "owl: received signal %d, shutting down\n", signal_number);
+	owl_display_terminate(display);
+	return 0;
+}
+
 void owl_set_window_callback(
         owl_display *display,
         owl_window_event type,
@@ -1657,6 +1664,8 @@ owl_display *owl_display_create(void) {
 	display->event_loop = wl_display_get_event_loop(display->wayland_display);
 
 	signal(SIGPIPE, SIG_IGN);
+	display->signal_sources[0] = wl_event_loop_add_signal(display->event_loop, SIGTERM, handle_signal, display);
+	display->signal_sources[1] = wl_event_loop_add_signal(display->event_loop, SIGINT, handle_signal, display);
 
 	display->drm_fd = -1;
 
