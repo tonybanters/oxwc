@@ -812,6 +812,148 @@ static void subcompositor_bind(
 	wl_resource_set_implementation(resource, &subcompositor_interface, NULL, NULL);
 }
 
+/**
+ * works for both wl_data_source and data-control sources
+ */
+void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd) {
+	if (!source || !source->resource) return;
+}
+
+static void data_source_cancel(owl_data_source *source) {
+	if (!source || !source->resource) return;
+}
+
+/**
+ * detaches its offers and clears it as the selection/drag source
+ */
+void owl_data_source_release(owl_data_source *source) {
+	owl_display *display = source->display;
+	bool was_selection = display->clipboard_source == source;
+
+	if (was_selection) {
+		display->clipboard_source = NULL;
+	}
+
+	for (int i = 0; i < source->mime_type_count; i++) {
+		free(source->mime_types[i]);
+	}
+	free(source);
+}
+
+static void data_source_destroy_handler(struct wl_resource *resource) {
+	owl_data_source *source = wl_resource_get_user_data(resource);
+	if (source) owl_data_source_release(source);
+}
+
+static void data_source_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void data_source_offer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *mime_type
+    ) {
+	owl_data_source *source = wl_resource_get_user_data(resource);
+
+	source->mime_types[source->mime_type_count++] = strdup(mime_type);
+}
+
+static const struct wl_data_source_interface data_source_impl = {
+	.destroy = data_source_destroy,
+};
+
+static void data_device_destroy_handler(struct wl_resource *resource) {
+	owl_data_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+	wl_list_remove(&device->link);
+	free(device);
+}
+
+static void data_device_release(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct wl_data_device_interface data_device_impl = {
+	.release = data_device_release,
+};
+
+static void data_device_manager_create_data_source(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_data_source *source = calloc(1, sizeof(owl_data_source));
+	if (!source) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	source->display = display;
+	wl_list_init(&source->offers);
+	uint32_t version = wl_resource_get_version(resource);
+	source->resource = wl_resource_create(client, &wl_data_source_interface, version, id);
+	if (!source->resource) {
+		free(source);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(source->resource, &data_source_impl, source, data_source_destroy_handler);
+}
+
+static void data_device_manager_get_data_device(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *seat
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_data_device *device = calloc(1, sizeof(owl_data_device));
+	if (!device) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	device->display = display;
+	device->client = client;
+	uint32_t version = wl_resource_get_version(resource);
+	device->resource = wl_resource_create(client, &wl_data_device_interface, version, id);
+	if (!device->resource) {
+		free(device);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(device->resource, &data_device_impl, device, data_device_destroy_handler);
+	wl_list_insert(&display->data_devices, &device->link);
+}
+
+static const struct wl_data_device_manager_interface data_device_manager_impl = {
+	.create_data_source = data_device_manager_create_data_source,
+	.get_data_device = data_device_manager_get_data_device,
+};
+
+static void data_device_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 3 ? version : 3;
+	struct wl_resource *resource = wl_resource_create(client, &wl_data_device_manager_interface,
+	                                                  bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &data_device_manager_impl, display, NULL);
+}
+
 void owl_surface_init(owl_display *display) {
 	wl_list_init(&display->surfaces);
 
@@ -823,6 +965,9 @@ void owl_surface_init(owl_display *display) {
 
 	display->subcompositor_global = wl_global_create(display->wayland_display,
 		&wl_subcompositor_interface, 1, display, subcompositor_bind);
+
+	display->data_device_manager_global = wl_global_create(display->wayland_display,
+		&wl_data_device_manager_interface, 3, display, data_device_manager_bind);
 }
 
 void owl_surface_cleanup(owl_display *display) {

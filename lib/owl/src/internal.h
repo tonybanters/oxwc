@@ -94,6 +94,26 @@ typedef struct {
 	owl_output_callback callback;
 	void *data;
 } output_callback_entry;
+#define OWL_MAX_MIME_TYPES 16
+
+typedef struct owl_data_source {
+	owl_display *display;
+	struct wl_resource *resource;
+	char *mime_types[OWL_MAX_MIME_TYPES];
+	int mime_type_count;
+	uint32_t dnd_actions;
+	uint32_t current_dnd_action;
+	bool actions_set;
+	bool control;
+	struct wl_list offers;
+} owl_data_source;
+
+typedef struct owl_data_device {
+	owl_display *display;
+	struct wl_resource *resource;
+	struct wl_client *client;
+	struct wl_list link;
+} owl_data_device;
 
 struct owl_display {
 	struct wl_display *wayland_display;
@@ -202,6 +222,7 @@ struct owl_display {
 	int screencopy_frame_count;
 
 	struct wl_list data_devices;
+	owl_data_source *clipboard_source;
 	uint32_t clipboard_serial;
 
 	struct wl_global *primary_selection_manager_global;
@@ -280,6 +301,8 @@ void owl_render_surface_tree(
         int x,
         int y
     );
+void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd);
+void owl_data_source_release(owl_data_source *source);
 owl_surface *owl_surface_tree_at(
         owl_surface *surface,
         double x,
