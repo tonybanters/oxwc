@@ -26,7 +26,7 @@ static void config_set_defaults(dwc_config *config) {
 	config->gap_outer = 5;
 	config->smart_gaps = false;
 	config->gaps_enabled = true;
-	config->border_width = 1;
+	config->border_width = 2;
 	config->repeat_rate = 25;
 	config->repeat_delay = 600;
 	config->modkey = OWL_MOD_SUPER;
