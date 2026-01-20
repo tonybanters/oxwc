@@ -474,6 +474,25 @@ static owl_window *find_window_for_surface(owl_display *display, owl_surface *su
 	return NULL;
 }
 
+owl_surface *owl_surface_tree_at(
+        owl_surface *surface,
+        double x,
+        double y,
+        double *local_x,
+        double *local_y
+    ) {
+	owl_surface *child;
+	wl_list_for_each(child, &surface->children, child_link) {
+		owl_surface *hit = owl_surface_tree_at(child,
+			x - child->sub_x, y - child->sub_y, local_x, local_y);
+		if (hit) return hit;
+	}
+
+	int width = 0;
+	int height = 0;
+	return NULL;
+}
+
 static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -694,6 +713,105 @@ static void compositor_bind(
 	wl_resource_set_implementation(resource, &compositor_interface, display, NULL);
 }
 
+static void subsurface_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+static void subsurface_set_position(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->sub_x = x;
+	surface->sub_y = y;
+}
+static void subsurface_place_above(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *sibling
+    ) {
+}
+static void subsurface_place_below(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *sibling
+    ) {
+}
+static void subsurface_set_sync(struct wl_client *client, struct wl_resource *resource) {
+}
+static void subsurface_set_desync(struct wl_client *client, struct wl_resource *resource) {
+}
+
+static void subsurface_destroy_handler(struct wl_resource *resource) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->subsurface_resource = NULL;
+	if (surface->parent) {
+		wl_list_remove(&surface->child_link);
+		surface->parent = NULL;
+	}
+}
+
+static const struct wl_subsurface_interface subsurface_interface = {
+	.destroy = subsurface_destroy,
+	.set_position = subsurface_set_position,
+	.place_above = subsurface_place_above,
+	.place_below = subsurface_place_below,
+	.set_sync = subsurface_set_sync,
+	.set_desync = subsurface_set_desync,
+};
+
+static void subcompositor_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void subcompositor_get_subsurface(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface_resource,
+        struct wl_resource *parent_resource
+    ) {
+	owl_surface *surface = owl_surface_from_resource(surface_resource);
+	owl_surface *parent = owl_surface_from_resource(parent_resource);
+
+	struct wl_resource *subsurface_resource = wl_resource_create(client, &wl_subsurface_interface, 1, id);
+	if (!subsurface_resource) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	if (surface && parent && !surface->parent) {
+		surface->parent = parent;
+		wl_list_insert(&parent->children, &surface->child_link);
+	}
+
+	wl_resource_set_implementation(subsurface_resource, &subsurface_interface,
+	                               surface, subsurface_destroy_handler);
+	if (surface) surface->subsurface_resource = subsurface_resource;
+}
+
+static const struct wl_subcompositor_interface subcompositor_interface = {
+	.destroy = subcompositor_destroy,
+	.get_subsurface = subcompositor_get_subsurface,
+};
+
+static void subcompositor_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	struct wl_resource *resource = wl_resource_create(client, &wl_subcompositor_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &subcompositor_interface, NULL, NULL);
+}
+
 void owl_surface_init(owl_display *display) {
 	wl_list_init(&display->surfaces);
 
@@ -702,6 +820,9 @@ void owl_surface_init(owl_display *display) {
 
 	display->shm_global = wl_global_create(display->wayland_display,
 		&wl_shm_interface, 1, display, shm_bind);
+
+	display->subcompositor_global = wl_global_create(display->wayland_display,
+		&wl_subcompositor_interface, 1, display, subcompositor_bind);
 }
 
 void owl_surface_cleanup(owl_display *display) {

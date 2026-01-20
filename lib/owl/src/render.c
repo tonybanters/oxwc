@@ -363,6 +363,27 @@ void owl_render_surface(
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+/**
+ * children draw above the parent in creation order
+ */
+void owl_render_surface_tree(
+        owl_display *display,
+        owl_surface *surface,
+        int x,
+        int y
+    ) {
+	if (!surface) return;
+
+	if (surface->has_content) {
+		owl_render_surface(display, surface, x, y);
+	}
+
+	owl_surface *child;
+	wl_list_for_each_reverse(child, &surface->children, child_link) {
+		owl_render_surface_tree(display, child, x + child->sub_x, y + child->sub_y);
+	}
+}
+
 void owl_render_builtin_cursor(owl_display *display, int x, int y) {
 	static GLuint cursor_texture = 0;
 	static uint32_t loaded_shape = UINT32_MAX;
@@ -421,6 +442,9 @@ static void render_windows(owl_display *display, owl_output *output, bool fullsc
         if (display->render_callback) {
             display->render_callback(display, window, display->render_callback_data);
         }
+        owl_render_surface_tree(display, window->surface,
+                                window->x - window->geometry_x,
+                                window->y - window->geometry_y);
     }
 }
 

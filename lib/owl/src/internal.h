@@ -274,6 +274,19 @@ void owl_render_surface(
         int x,
         int y
     );
+void owl_render_surface_tree(
+        owl_display *display,
+        owl_surface *surface,
+        int x,
+        int y
+    );
+owl_surface *owl_surface_tree_at(
+        owl_surface *surface,
+        double x,
+        double y,
+        double *local_x,
+        double *local_y
+    );
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_session_init(owl_display *display);

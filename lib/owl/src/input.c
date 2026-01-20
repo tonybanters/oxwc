@@ -157,8 +157,13 @@ static bool window_target_at(
 
     double root_x = px - (window->x - window->geometry_x);
     double root_y = py - (window->y - window->geometry_y);
-    *out_x = root_x;
-    *out_y = root_y;
+    owl_surface *target = owl_surface_tree_at(window->surface, root_x, root_y, out_x, out_y);
+    if (!target) {
+        target = window->surface;
+        *out_x = root_x;
+        *out_y = root_y;
+    }
+    *out_surface = target;
     return true;
 }
 
