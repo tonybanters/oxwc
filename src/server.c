@@ -317,6 +317,19 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	return true;
 }
 
+static void on_render_window(owl_display *display, owl_window *window, void *data) {
+	dwc_server *server = data;
+	dwc_toplevel *toplevel = window->user_data;
+
+	if (!toplevel || toplevel->is_fullscreen) return;
+
+	int x = window->x;
+	int y = window->y;
+	int w = window->width;
+	int h = window->height;
+	int bw = server->config.border_width;
+}
+
 bool server_init(dwc_server *server, const char *config_path) {
 	memset(server, 0, sizeof(dwc_server));
 	server->ipc_fd = -1;
@@ -333,6 +346,8 @@ bool server_init(dwc_server *server, const char *config_path) {
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
+
+	owl_set_render_callback(server->display, on_render_window, server);
 
 	int output_count = 0;
 	owl_output **outputs = owl_display_get_outputs(server->display, &output_count);
