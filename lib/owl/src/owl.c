@@ -1405,6 +1405,113 @@ static void xdg_surface_get_toplevel(
 
 static uint32_t popup_configure_serial = 1;
 
+static void positioner_anchor_point(
+        const owl_positioner *p,
+        uint32_t anchor,
+        int *ax,
+        int *ay
+    ) {
+	*ax = p->anchor_x;
+	*ay = p->anchor_y;
+
+	switch (anchor) {
+	case XDG_POSITIONER_ANCHOR_LEFT:
+	case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+		break;
+	case XDG_POSITIONER_ANCHOR_RIGHT:
+	case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+		*ax += p->anchor_width;
+		break;
+	default:
+		*ax += p->anchor_width / 2;
+		break;
+	}
+
+	switch (anchor) {
+	case XDG_POSITIONER_ANCHOR_TOP:
+	case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+	case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+		break;
+	case XDG_POSITIONER_ANCHOR_BOTTOM:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+		*ay += p->anchor_height;
+		break;
+	default:
+		*ay += p->anchor_height / 2;
+		break;
+	}
+}
+
+static void positioner_place(
+        const owl_positioner *p,
+        uint32_t anchor,
+        uint32_t gravity,
+        int width,
+        int height,
+        int *x,
+        int *y
+    ) {
+	int ax, ay;
+	positioner_anchor_point(p, anchor, &ax, &ay);
+
+	switch (gravity) {
+	case XDG_POSITIONER_GRAVITY_LEFT:
+	case XDG_POSITIONER_GRAVITY_TOP_LEFT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_LEFT:
+		*x = ax - width;
+		break;
+	case XDG_POSITIONER_GRAVITY_RIGHT:
+	case XDG_POSITIONER_GRAVITY_TOP_RIGHT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT:
+		*x = ax;
+		break;
+	default:
+		*x = ax - width / 2;
+		break;
+	}
+
+	switch (gravity) {
+	case XDG_POSITIONER_GRAVITY_TOP:
+	case XDG_POSITIONER_GRAVITY_TOP_LEFT:
+	case XDG_POSITIONER_GRAVITY_TOP_RIGHT:
+		*y = ay - height;
+		break;
+	case XDG_POSITIONER_GRAVITY_BOTTOM:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_LEFT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT:
+		*y = ay;
+		break;
+	default:
+		*y = ay - height / 2;
+		break;
+	}
+
+	*x += p->offset_x;
+	*y += p->offset_y;
+}
+
+static void popup_parent_origin(owl_popup *popup, int *x, int *y) {
+	if (popup->parent_popup) {
+		owl_popup_get_position(popup->parent_popup, x, y);
+	} else if (popup->parent_window) {
+		*x = popup->parent_window->x;
+		*y = popup->parent_window->y;
+	} else {
+		*x = 0;
+		*y = 0;
+	}
+}
+
+void owl_popup_get_position(owl_popup *popup, int *x, int *y) {
+	int px, py;
+	popup_parent_origin(popup, &px, &py);
+	*x = px + popup->x;
+	*y = py + popup->y;
+}
+
 static void popup_send_configure(owl_popup *popup) {
 	if (!popup->resource || !popup->window || !popup->window->xdg_surface_resource) return;
 

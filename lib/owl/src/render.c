@@ -461,6 +461,7 @@ static void render_popups(owl_display *display, owl_output *output) {
             continue;
         }
         int x, y;
+        owl_popup_get_position(popup, &x, &y);
         owl_render_surface_tree(display, popup->window->surface,
                                 x - popup->window->geometry_x,
                                 y - popup->window->geometry_y);
