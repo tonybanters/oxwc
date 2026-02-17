@@ -1176,6 +1176,11 @@ owl_window **owl_display_get_windows(owl_display *display, int *count) {
 void owl_window_focus(owl_window *window) {
 	if (!window) return;
 
+	if (window->display->popup_grab &&
+	    owl_popup_root_window(window->display->popup_grab) != window) {
+		owl_popup_dismiss_grab(window->display);
+	}
+
 	owl_window *other;
 	wl_list_for_each(other, &window->display->windows, link) {
 		if (other->focused && other != window) {
@@ -1512,6 +1517,13 @@ void owl_popup_get_position(owl_popup *popup, int *x, int *y) {
 	*y = py + popup->y;
 }
 
+owl_window *owl_popup_root_window(owl_popup *popup) {
+	while (popup && popup->parent_popup) {
+		popup = popup->parent_popup;
+	}
+	return popup ? popup->parent_window : NULL;
+}
+
 static void popup_send_configure(owl_popup *popup) {
 	if (!popup->resource || !popup->window || !popup->window->xdg_surface_resource) return;
 
@@ -1526,12 +1538,88 @@ static void popup_send_configure(owl_popup *popup) {
 static bool popup_has_parent(owl_popup *popup) {
 }
 
+static void popup_restore_keyboard_focus(owl_popup *popup) {
+	owl_display *display = popup->display;
+	owl_window *root = owl_popup_root_window(popup);
+	if (root && root->focused && root->surface) {
+		owl_seat_set_keyboard_focus(display, root->surface);
+		return;
+	}
+
+	owl_popup *top = popup;
+	while (top && top->parent_popup) top = top->parent_popup;
+}
+
+void owl_popup_dismiss_grab(owl_display *display) {
+	owl_popup *grab = display->popup_grab;
+	if (!grab) return;
+
+	display->popup_grab = NULL;
+	for (owl_popup *p = grab; p; p = p->parent_popup) {
+		if (!p->grabbed) break;
+		p->grabbed = false;
+		if (p->resource) xdg_popup_send_popup_done(p->resource);
+	}
+
+	popup_restore_keyboard_focus(grab);
+}
+
+bool owl_popup_surface_at(
+        owl_display *display,
+        double px,
+        double py,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    ) {
+	owl_popup *popup;
+	wl_list_for_each(popup, &display->popups, link) {
+		if (!popup->mapped || !popup->window || !popup->window->surface) continue;
+		if (!popup->window->surface->has_content) continue;
+
+		int x, y;
+		owl_popup_get_position(popup, &x, &y);
+		double root_x = px - (x - popup->window->geometry_x);
+		double root_y = py - (y - popup->window->geometry_y);
+		owl_surface *hit = owl_surface_tree_at(popup->window->surface, root_x, root_y, out_x, out_y);
+		if (hit) {
+			*out_surface = hit;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool owl_display_popup_at(owl_display *display, int x, int y) {
+	if (!display) return false;
+	owl_surface *surface;
+	double lx, ly;
+	return owl_popup_surface_at(display, x, y, &surface, &lx, &ly);
+}
+
 static void xdg_popup_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
 
+static void xdg_popup_grab(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *seat,
+        uint32_t serial
+    ) {
+	owl_popup *popup = wl_resource_get_user_data(resource);
+	if (!popup) return;
+
+	popup->grabbed = true;
+	popup->display->popup_grab = popup;
+	if (popup->window && popup->window->surface) {
+		owl_seat_set_keyboard_focus(popup->display, popup->window->surface);
+	}
+}
+
 static const struct xdg_popup_interface popup_interface = {
 	.destroy = xdg_popup_destroy,
+	.grab = xdg_popup_grab,
 };
 
 static void xdg_popup_destroy_handler(struct wl_resource *resource) {
@@ -1548,6 +1636,8 @@ static void xdg_popup_destroy_handler(struct wl_resource *resource) {
 			if (parent->window && parent->window->surface) {
 				owl_seat_set_keyboard_focus(display, parent->window->surface);
 			}
+		} else {
+			popup_restore_keyboard_focus(popup);
 		}
 	}
 

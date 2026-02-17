@@ -482,6 +482,8 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	int x = input->pointer_x;
 	int y = input->pointer_y;
 
+	if (owl_display_popup_at(display, x, y)) return false;
+
 	dwc_toplevel *toplevel = toplevel_at(server, x, y);
 
 	dwc_output_state *state = get_output_state(server, toplevel->output);

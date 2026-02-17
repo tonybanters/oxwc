@@ -181,6 +181,7 @@ static bool pointer_target_raw(
         double *out_x,
         double *out_y
     ) {
+    if (owl_popup_surface_at(display, px, py, out_surface, out_x, out_y)) return true;
     if (window_target_at(display, px, py, true, out_surface, out_x, out_y)) return true;
     if (window_target_at(display, px, py, false, out_surface, out_x, out_y)) return true;
     return false;
@@ -303,8 +304,16 @@ static void pointer_button(
     if (display->popup_grab && state == LIBINPUT_BUTTON_STATE_PRESSED) {
         owl_surface *target = NULL;
         double lx, ly;
+        bool on_popup = owl_popup_surface_at(display, display->pointer_x, display->pointer_y,
+                                             &target, &lx, &ly);
         struct wl_client *grab_client = display->popup_grab->resource
             ? wl_resource_get_client(display->popup_grab->resource) : NULL;
+        if (!on_popup || !target || wl_resource_get_client(target->resource) != grab_client) {
+            owl_popup_dismiss_grab(display);
+            display->popup_grab_swallow_release = true;
+            update_pointer_focus(display);
+            return;
+        }
     }
 
     if (display->popup_grab_swallow_release && state == LIBINPUT_BUTTON_STATE_RELEASED) {

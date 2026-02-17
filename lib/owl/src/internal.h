@@ -333,6 +333,16 @@ void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_
 void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value);
 
 void owl_popup_get_position(owl_popup *popup, int *x, int *y);
+owl_window *owl_popup_root_window(owl_popup *popup);
+bool owl_popup_surface_at(
+        owl_display *display,
+        double px,
+        double py,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    );
+void owl_popup_dismiss_grab(owl_display *display);
 
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
 void owl_render_surface(
