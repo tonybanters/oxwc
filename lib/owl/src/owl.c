@@ -553,6 +553,9 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 			      window->geometry_width, window->geometry_height,
 			      window->x, window->y);
 			owl_window_map(window);
+		} else if (window && window->popup && !window->mapped) {
+			window->mapped = true;
+			window->popup->mapped = true;
 		}
 
 		for (int i = 0; i < surface->display->output_count; i++) {
@@ -1185,6 +1188,10 @@ void owl_window_focus(owl_window *window) {
 	window->focused = true;
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FOCUS, window);
 	owl_xdg_toplevel_send_configure(window, window->width, window->height);
+
+	if (window->surface && !window->display->popup_grab) {
+		owl_seat_set_keyboard_focus(window->display, window->surface);
+	}
 }
 
 void owl_window_raise(owl_window *window) {
@@ -1396,6 +1403,113 @@ static void xdg_surface_get_toplevel(
 	xdg_surface_send_configure(window->xdg_surface_resource, configure_serial++);
 }
 
+static uint32_t popup_configure_serial = 1;
+
+static void popup_send_configure(owl_popup *popup) {
+	if (!popup->resource || !popup->window || !popup->window->xdg_surface_resource) return;
+
+	xdg_popup_send_configure(popup->resource, popup->x, popup->y, popup->width, popup->height);
+	popup->window->width = popup->width;
+	popup->window->height = popup->height;
+	popup->window->pending_serial = popup_configure_serial;
+	popup->window->pending_configure = true;
+	xdg_surface_send_configure(popup->window->xdg_surface_resource, popup_configure_serial++);
+}
+
+static bool popup_has_parent(owl_popup *popup) {
+}
+
+static void xdg_popup_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct xdg_popup_interface popup_interface = {
+	.destroy = xdg_popup_destroy,
+};
+
+static void xdg_popup_destroy_handler(struct wl_resource *resource) {
+	owl_popup *popup = wl_resource_get_user_data(resource);
+	if (!popup) return;
+
+	owl_display *display = popup->display;
+	popup->resource = NULL;
+
+	if (display->popup_grab == popup) {
+		owl_popup *parent = popup->parent_popup;
+		if (parent && parent->grabbed) {
+			display->popup_grab = parent;
+			if (parent->window && parent->window->surface) {
+				owl_seat_set_keyboard_focus(display, parent->window->surface);
+			}
+		}
+	}
+
+	owl_popup *other;
+	wl_list_for_each(other, &display->popups, link) {
+		if (other->parent_popup == popup) other->parent_popup = NULL;
+	}
+
+	if (popup->window) {
+		popup->window->popup = NULL;
+		popup->window->mapped = false;
+	}
+
+	wl_list_remove(&popup->link);
+	free(popup);
+
+	for (int i = 0; i < display->output_count; i++) {
+		owl_render_frame(display, display->outputs[i]);
+	}
+}
+
+static void xdg_surface_get_popup(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *parent,
+        struct wl_resource *positioner
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	owl_popup *popup = calloc(1, sizeof(owl_popup));
+	if (!popup) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	uint32_t version = wl_resource_get_version(resource);
+	popup->resource = wl_resource_create(client, &xdg_popup_interface, version, id);
+	if (!popup->resource) {
+		free(popup);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	popup->display = window->display;
+	popup->window = window;
+	window->popup = popup;
+
+	owl_positioner *pos = positioner ? wl_resource_get_user_data(positioner) : NULL;
+	if (pos) popup->positioner = *pos;
+
+	owl_window *parent_window = parent ? wl_resource_get_user_data(parent) : NULL;
+	if (parent_window) {
+		if (parent_window->popup) {
+			popup->parent_popup = parent_window->popup;
+		} else {
+			popup->parent_window = parent_window;
+		}
+	}
+
+	wl_resource_set_implementation(popup->resource, &popup_interface, popup, xdg_popup_destroy_handler);
+	wl_list_insert(&window->display->popups, &popup->link);
+
+	if (popup_has_parent(popup)) {
+		popup_send_configure(popup);
+	}
+}
+
 static void xdg_surface_set_window_geometry(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -1438,6 +1552,7 @@ static void xdg_surface_ack_configure(
 static const struct xdg_surface_interface xdg_surf_interface = {
 	.destroy = xdg_surface_destroy,
 	.get_toplevel = xdg_surface_get_toplevel,
+	.get_popup = xdg_surface_get_popup,
 	.set_window_geometry = xdg_surface_set_window_geometry,
 	.ack_configure = xdg_surface_ack_configure,
 };
@@ -1445,6 +1560,13 @@ static const struct xdg_surface_interface xdg_surf_interface = {
 static void xdg_surface_destroy_handler(struct wl_resource *resource) {
 	owl_window *window = wl_resource_get_user_data(resource);
 	if (!window) return;
+
+	if (window->popup) {
+		window->popup->window = NULL;
+		window->popup->mapped = false;
+		window->popup = NULL;
+		window->mapped = false;
+	}
 
 	if (window->mapped) {
 		window->mapped = false;
@@ -2193,6 +2315,7 @@ owl_display *owl_display_create(void) {
 	if (!display) return NULL;
 
 	wl_list_init(&display->windows);
+	wl_list_init(&display->popups);
 
 	display->wayland_display = wl_display_create();
 	if (!display->wayland_display) {

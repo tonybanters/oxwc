@@ -436,6 +436,9 @@ void owl_render_builtin_cursor(owl_display *display, int x, int y) {
 static void render_windows(owl_display *display, owl_output *output, bool fullscreen) {
     owl_window *window;
     wl_list_for_each_reverse(window, &display->windows, link) {
+        if (!window->mapped || window->popup || !window->surface || !window->surface->has_content) {
+            continue;
+        }
         if (window->fullscreen != fullscreen) {
             continue;
         }
@@ -445,6 +448,22 @@ static void render_windows(owl_display *display, owl_output *output, bool fullsc
         owl_render_surface_tree(display, window->surface,
                                 window->x - window->geometry_x,
                                 window->y - window->geometry_y);
+    }
+}
+
+static void render_popups(owl_display *display, owl_output *output) {
+    owl_popup *popup;
+    wl_list_for_each_reverse(popup, &display->popups, link) {
+        if (!popup->mapped || !popup->window || !popup->window->surface) {
+            continue;
+        }
+        if (!popup->window->surface->has_content) {
+            continue;
+        }
+        int x, y;
+        owl_render_surface_tree(display, popup->window->surface,
+                                x - popup->window->geometry_x,
+                                y - popup->window->geometry_y);
     }
 }
 

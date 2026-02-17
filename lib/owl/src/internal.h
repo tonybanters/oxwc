@@ -90,6 +90,22 @@ typedef struct owl_positioner {
 	bool reactive;
 } owl_positioner;
 
+typedef struct owl_popup {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_window *window;
+	owl_window *parent_window;
+	struct owl_popup *parent_popup;
+	owl_positioner positioner;
+	int x;
+	int y;
+	int width;
+	int height;
+	bool grabbed;
+	bool mapped;
+	struct wl_list link;
+} owl_popup;
+
 typedef struct owl_frame_callback {
 	struct wl_resource *resource;
 	struct wl_list link;
@@ -173,6 +189,9 @@ struct owl_display {
 
 	struct wl_list windows;
 	int window_count;
+
+	struct wl_list popups;
+	owl_popup *popup_grab;
 	bool popup_grab_swallow_release;
 
 	struct wl_list surfaces;

@@ -118,6 +118,7 @@ typedef struct owl_window {
 	owl_surface *surface;
 	struct wl_resource *xdg_surface_resource;
 	struct wl_resource *xdg_toplevel_resource;
+	struct owl_popup *popup;
 	uint32_t x11_id;
 	int geometry_x;
 	int geometry_y;

@@ -135,6 +135,9 @@ static owl_window *find_window_at(
     ) {
     owl_window *window;
     wl_list_for_each(window, &display->windows, link) {
+        if (!window->mapped || window->popup || window->fullscreen != fullscreen) {
+            continue;
+        }
         if (x >= window->x && x < window->x + window->width &&
             y >= window->y && y < window->y + window->height) {
             return window;
@@ -192,6 +195,11 @@ static bool pointer_target_at(
         double *out_y
     ) {
     if (!pointer_target_raw(display, px, py, out_surface, out_x, out_y)) return false;
+
+    if (display->popup_grab && display->popup_grab->resource) {
+        struct wl_client *grab_client = wl_resource_get_client(display->popup_grab->resource);
+        if (wl_resource_get_client((*out_surface)->resource) != grab_client) return false;
+    }
     return true;
 }
 
@@ -291,6 +299,13 @@ static void pointer_button(
 
     owl_input_event event_type = state == LIBINPUT_BUTTON_STATE_PRESSED
         ? OWL_INPUT_EVENT_BUTTON_PRESS : OWL_INPUT_EVENT_BUTTON_RELEASE;
+
+    if (display->popup_grab && state == LIBINPUT_BUTTON_STATE_PRESSED) {
+        owl_surface *target = NULL;
+        double lx, ly;
+        struct wl_client *grab_client = display->popup_grab->resource
+            ? wl_resource_get_client(display->popup_grab->resource) : NULL;
+    }
 
     if (display->popup_grab_swallow_release && state == LIBINPUT_BUTTON_STATE_RELEASED) {
         display->popup_grab_swallow_release = false;
