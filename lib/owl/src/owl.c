@@ -1637,6 +1637,7 @@ static void xdg_popup_destroy_handler(struct wl_resource *resource) {
 				owl_seat_set_keyboard_focus(display, parent->window->surface);
 			}
 		} else {
+			display->popup_grab = NULL;
 			popup_restore_keyboard_focus(popup);
 		}
 	}
