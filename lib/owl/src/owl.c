@@ -1214,6 +1214,12 @@ void owl_window_close(owl_window *window) {
 	owl_xdg_toplevel_send_close(window);
 }
 
+void owl_window_set_fullscreen(owl_window *window, bool fullscreen) {
+	if (!window) return;
+	window->fullscreen = fullscreen;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FULLSCREEN, window);
+}
+
 void owl_window_set_tiled(owl_window *window, bool tiled) {
 	if (!window) return;
 	window->tiled = tiled;
@@ -1283,6 +1289,26 @@ static void xdg_toplevel_set_maximized(struct wl_client *client, struct wl_resou
 static void xdg_toplevel_unset_maximized(struct wl_client *client, struct wl_resource *resource) {
 }
 
+static void xdg_toplevel_set_fullscreen(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *output
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	window->fullscreen = true;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FULLSCREEN, window);
+}
+
+static void xdg_toplevel_unset_fullscreen(struct wl_client *client, struct wl_resource *resource) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+
+	window->fullscreen = false;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FULLSCREEN, window);
+}
+
 static void xdg_toplevel_set_minimized(struct wl_client *client, struct wl_resource *resource) {
 }
 
@@ -1295,6 +1321,8 @@ static const struct xdg_toplevel_interface toplevel_interface = {
 	.set_min_size = xdg_toplevel_set_min_size,
 	.set_maximized = xdg_toplevel_set_maximized,
 	.unset_maximized = xdg_toplevel_unset_maximized,
+	.set_fullscreen = xdg_toplevel_set_fullscreen,
+	.unset_fullscreen = xdg_toplevel_unset_fullscreen,
 	.set_minimized = xdg_toplevel_set_minimized,
 };
 

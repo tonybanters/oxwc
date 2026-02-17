@@ -148,6 +148,7 @@ void owl_window_focus(owl_window *window);
 void owl_window_move(owl_window *window, int x, int y);
 void owl_window_resize(owl_window *window, int width, int height);
 void owl_window_close(owl_window *window);
+void owl_window_set_fullscreen(owl_window *window, bool fullscreen);
 void owl_window_set_tiled(owl_window *window, bool tiled);
 void owl_window_raise(owl_window *window);
 
