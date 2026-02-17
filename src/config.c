@@ -35,6 +35,7 @@ static void config_set_defaults(dwc_config *config) {
 	for (int i = 0; i < config->tag_count; i++) {
 		char name[16];
 		snprintf(name, sizeof(name), "%d", i + 1);
+		config->tag_names[i] = strdup(name);
 	}
 	config->master_factor = 0.5f;
 	config->num_master = 1;

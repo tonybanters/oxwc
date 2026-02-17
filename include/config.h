@@ -7,6 +7,7 @@
 #include <owl/owl.h>
 
 typedef struct dwc_server dwc_server;
+#define DWC_MAX_TAGS 12
 
 typedef enum {
 	ACTION_NONE,
@@ -51,12 +52,16 @@ typedef struct {
 	bool smart_gaps;
 	bool gaps_enabled;
 	int border_width;
+	float border_focused[4];
+	float border_unfocused[4];
 	int repeat_rate;
 	int repeat_delay;
 	uint32_t modkey;
 
 	char *terminal;
 	char *startup_cmd;
+
+	char *tag_names[DWC_MAX_TAGS];
 	int tag_count;
 	bool warp_cursor;
 	bool warp_cursor_on_send;

@@ -17,7 +17,14 @@ typedef struct dwc_server dwc_server;
 #define DWC_MAX_OUTPUTS 8
 
 typedef struct {
+	float mfact;
+	int nmaster;
+} dwc_tag_state;
+
+typedef struct {
 	owl_output *output;
+	unsigned int tagset;
+	dwc_tag_state tag_states[DWC_MAX_TAGS];
 	int scroll_offset;
 	dwc_toplevel *focused;
 	dwc_toplevel *gesture_start_focused;
@@ -27,6 +34,7 @@ struct dwc_toplevel {
 	dwc_server *server;
 	owl_window *window;
 	owl_output *output;
+	unsigned int tags;
 	bool is_fullscreen;
 	bool is_floating;
 	int float_x;
