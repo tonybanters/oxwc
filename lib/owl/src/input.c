@@ -708,6 +708,8 @@ void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
 
         wl_array_release(&keys);
         owl_seat_send_modifiers(display);
+
+        owl_selection_send_offer(display, new_client);
     }
 }
 

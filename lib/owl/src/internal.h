@@ -108,6 +108,16 @@ typedef struct owl_data_source {
 	struct wl_list offers;
 } owl_data_source;
 
+typedef struct owl_data_offer {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_data_source *source;
+	uint32_t dnd_actions;
+	uint32_t preferred_dnd_action;
+	bool in_ask;
+	struct wl_list link;
+} owl_data_offer;
+
 typedef struct owl_data_device {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -301,6 +311,10 @@ void owl_render_surface_tree(
         int x,
         int y
     );
+
+void owl_selection_init(owl_display *display);
+void owl_selection_send_offer(owl_display *display, struct wl_client *client);
+void owl_selection_set(owl_display *display, owl_data_source *source);
 void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd);
 void owl_data_source_release(owl_data_source *source);
 owl_surface *owl_surface_tree_at(

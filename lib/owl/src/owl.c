@@ -834,6 +834,13 @@ void owl_data_source_release(owl_data_source *source) {
 		display->clipboard_source = NULL;
 	}
 
+	owl_data_offer *offer, *tmp;
+	wl_list_for_each_safe(offer, tmp, &source->offers, link) {
+		offer->source = NULL;
+		wl_list_remove(&offer->link);
+		wl_list_init(&offer->link);
+	}
+
 	for (int i = 0; i < source->mime_type_count; i++) {
 		free(source->mime_types[i]);
 	}
@@ -863,6 +870,73 @@ static const struct wl_data_source_interface data_source_impl = {
 	.destroy = data_source_destroy,
 };
 
+static void data_offer_destroy_handler(struct wl_resource *resource) {
+	owl_data_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer) return;
+
+	owl_display *display = offer->display;
+	if (offer->source) {
+		wl_list_remove(&offer->link);
+	}
+	free(offer);
+}
+
+static void data_offer_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void data_offer_receive(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *mime_type,
+        int32_t fd
+    ) {
+	owl_data_offer *offer = wl_resource_get_user_data(resource);
+
+	owl_data_source_send(offer->source, mime_type, fd);
+}
+
+static const struct wl_data_offer_interface data_offer_impl = {
+	.receive = data_offer_receive,
+	.destroy = data_offer_destroy,
+};
+
+static owl_data_offer *create_data_offer(
+        owl_display *display,
+        struct wl_resource *device_resource,
+        owl_data_source *source
+    ) {
+	owl_data_offer *offer = calloc(1, sizeof(owl_data_offer));
+	if (!offer) return NULL;
+
+	offer->display = display;
+	offer->source = source;
+	wl_list_insert(&source->offers, &offer->link);
+
+	uint32_t version = wl_resource_get_version(device_resource);
+	offer->resource = wl_resource_create(wl_resource_get_client(device_resource),
+		&wl_data_offer_interface, version, 0);
+	if (!offer->resource) {
+		wl_list_remove(&offer->link);
+		free(offer);
+		return NULL;
+	}
+
+	wl_resource_set_implementation(offer->resource, &data_offer_impl, offer, data_offer_destroy_handler);
+
+	wl_data_device_send_data_offer(device_resource, offer->resource);
+
+	for (int i = 0; i < source->mime_type_count; i++) {
+		wl_data_offer_send_offer(offer->resource, source->mime_types[i]);
+	}
+
+	if (version >= WL_DATA_OFFER_SOURCE_ACTIONS_SINCE_VERSION && source->actions_set) {
+		wl_data_offer_send_source_actions(offer->resource, source->dnd_actions);
+	}
+
+	return offer;
+}
+
 static void data_device_destroy_handler(struct wl_resource *resource) {
 	owl_data_device *device = wl_resource_get_user_data(resource);
 	if (!device) return;
@@ -870,11 +944,28 @@ static void data_device_destroy_handler(struct wl_resource *resource) {
 	free(device);
 }
 
+static void data_device_set_selection(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *source_resource,
+        uint32_t serial
+    ) {
+	owl_data_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+
+	owl_display *display = device->display;
+	owl_data_source *source = source_resource ? wl_resource_get_user_data(source_resource) : NULL;
+
+	display->clipboard_serial = serial;
+	owl_selection_set(display, source);
+}
+
 static void data_device_release(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
 
 static const struct wl_data_device_interface data_device_impl = {
+	.set_selection = data_device_set_selection,
 	.release = data_device_release,
 };
 
@@ -954,8 +1045,52 @@ static void data_device_manager_bind(
 	wl_resource_set_implementation(resource, &data_device_manager_impl, display, NULL);
 }
 
+void owl_selection_send_offer(owl_display *display, struct wl_client *client) {
+	if (!display->clipboard_source) {
+		owl_data_device *dev;
+		wl_list_for_each(dev, &display->data_devices, link) {
+			if (dev->client == client) {
+				wl_data_device_send_selection(dev->resource, NULL);
+			}
+		}
+		return;
+	}
+
+	owl_data_device *dev;
+	wl_list_for_each(dev, &display->data_devices, link) {
+		if (dev->client == client) {
+			owl_data_offer *offer = create_data_offer(display, dev->resource, display->clipboard_source);
+			if (offer) {
+				wl_data_device_send_selection(dev->resource, offer->resource);
+			}
+		}
+	}
+}
+
+/**
+ * cancels the old source, offers the new one to the focused client and
+ * to data-control devices
+ */
+void owl_selection_set(owl_display *display, owl_data_source *source) {
+	owl_data_source *old = display->clipboard_source;
+	if (old && old != source) data_source_cancel(old);
+
+	display->clipboard_source = source;
+
+	if (display->keyboard_focus) {
+		struct wl_client *focus_client = wl_resource_get_client(display->keyboard_focus->resource);
+		owl_selection_send_offer(display, focus_client);
+	}
+}
+
+void owl_selection_init(owl_display *display) {
+	wl_list_init(&display->data_devices);
+	display->clipboard_source = NULL;
+}
+
 void owl_surface_init(owl_display *display) {
 	wl_list_init(&display->surfaces);
+	owl_selection_init(display);
 
 	display->compositor_global = wl_global_create(display->wayland_display,
 		&wl_compositor_interface, 6, display, compositor_bind);
