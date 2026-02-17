@@ -297,6 +297,7 @@ static void set_tagset(dwc_server *server, unsigned int tagset) {
 }
 
 static void view_tag(dwc_server *server, int tag_idx) {
+	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
 	dwc_output_state *state = get_active_state(server);
 	if (!state) return;
 	unsigned int tag = 1u << tag_idx;
@@ -304,6 +305,7 @@ static void view_tag(dwc_server *server, int tag_idx) {
 }
 
 static void move_to_tag(dwc_server *server, int tag_idx) {
+	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
 	dwc_toplevel *focused = get_focused(server);
 	if (!focused) return;
 	focused->tags = 1u << tag_idx;
@@ -315,6 +317,7 @@ static void move_to_tag(dwc_server *server, int tag_idx) {
 }
 
 static void toggle_view_tag(dwc_server *server, int tag_idx) {
+	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
 	dwc_output_state *state = get_active_state(server);
 	if (!state) return;
 	unsigned int newtagset = state->tagset ^ (1u << tag_idx);
@@ -324,6 +327,7 @@ static void toggle_view_tag(dwc_server *server, int tag_idx) {
 }
 
 static void toggle_tag(dwc_server *server, int tag_idx) {
+	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
 	dwc_toplevel *focused = get_focused(server);
 	if (!focused) return;
 	unsigned int newtags = focused->tags ^ (1u << tag_idx);
