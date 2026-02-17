@@ -314,6 +314,25 @@ static void move_to_tag(dwc_server *server, int tag_idx) {
 	}
 }
 
+static void toggle_view_tag(dwc_server *server, int tag_idx) {
+	dwc_output_state *state = get_active_state(server);
+	if (!state) return;
+	unsigned int newtagset = state->tagset ^ (1u << tag_idx);
+	if (newtagset) {
+		set_tagset(server, newtagset);
+	}
+}
+
+static void toggle_tag(dwc_server *server, int tag_idx) {
+	dwc_toplevel *focused = get_focused(server);
+	if (!focused) return;
+	unsigned int newtags = focused->tags ^ (1u << tag_idx);
+	if (newtags) {
+		focused->tags = newtags;
+		arrange(server);
+	}
+}
+
 static void focus_next(dwc_server *server) {
 	dwc_toplevel *focused = get_focused(server);
 	dwc_toplevel *target = NULL;
@@ -668,6 +687,12 @@ bool server_dispatch(
 		break;
 	case ACTION_MOVE_TO_TAG:
 		move_to_tag(server, int_arg);
+		break;
+	case ACTION_TOGGLE_VIEW_TAG:
+		toggle_view_tag(server, int_arg);
+		break;
+	case ACTION_TOGGLE_TAG:
+		toggle_tag(server, int_arg);
 		break;
 	case ACTION_LUA:
 	case ACTION_NONE:
