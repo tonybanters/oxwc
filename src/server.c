@@ -288,6 +288,7 @@ static void killclient(dwc_server *server) {
 static void set_output_tagset(dwc_server *server, dwc_output_state *state, unsigned int tagset) {
 	if (!state) return;
 	tagset &= all_tags_mask(server);
+	if (!tagset || tagset == state->tagset) return;
 	state->tagset = tagset;
 	arrange(server);
 }
