@@ -75,6 +75,21 @@ typedef struct owl_surface {
 	struct wl_list input_region;
 } owl_surface;
 
+typedef struct owl_positioner {
+	int32_t width;
+	int32_t height;
+	int32_t anchor_x;
+	int32_t anchor_y;
+	int32_t anchor_width;
+	int32_t anchor_height;
+	uint32_t anchor;
+	uint32_t gravity;
+	uint32_t constraint_adjustment;
+	int32_t offset_x;
+	int32_t offset_y;
+	bool reactive;
+} owl_positioner;
+
 typedef struct owl_frame_callback {
 	struct wl_resource *resource;
 	struct wl_list link;

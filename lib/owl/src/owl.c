@@ -1462,8 +1462,127 @@ static void xdg_surface_destroy_handler(struct wl_resource *resource) {
 	free(window);
 }
 
+static void xdg_positioner_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+static void xdg_positioner_set_size(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (!p) return;
+	p->width = width;
+	p->height = height;
+}
+static void xdg_positioner_set_anchor_rect(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (!p) return;
+	p->anchor_x = x;
+	p->anchor_y = y;
+	p->anchor_width = width;
+	p->anchor_height = height;
+}
+static void xdg_positioner_set_anchor(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t anchor
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (p) p->anchor = anchor;
+}
+static void xdg_positioner_set_gravity(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t gravity
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (p) p->gravity = gravity;
+}
+static void xdg_positioner_set_constraint_adjustment(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t constraint_adjustment
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (p) p->constraint_adjustment = constraint_adjustment;
+}
+static void xdg_positioner_set_offset(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t x,
+        int32_t y
+    ) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (!p) return;
+	p->offset_x = x;
+	p->offset_y = y;
+}
+static void xdg_positioner_set_reactive(struct wl_client *client, struct wl_resource *resource) {
+	owl_positioner *p = wl_resource_get_user_data(resource);
+	if (p) p->reactive = true;
+}
+static void xdg_positioner_set_parent_size(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t parent_width,
+        int32_t parent_height
+    ) {
+}
+static void xdg_positioner_set_parent_configure(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial
+    ) {
+}
+
+static void xdg_positioner_destroy_handler(struct wl_resource *resource) {
+	free(wl_resource_get_user_data(resource));
+}
+
+static const struct xdg_positioner_interface positioner_interface = {
+	.destroy = xdg_positioner_destroy,
+	.set_size = xdg_positioner_set_size,
+	.set_anchor_rect = xdg_positioner_set_anchor_rect,
+	.set_anchor = xdg_positioner_set_anchor,
+	.set_gravity = xdg_positioner_set_gravity,
+	.set_constraint_adjustment = xdg_positioner_set_constraint_adjustment,
+	.set_offset = xdg_positioner_set_offset,
+	.set_reactive = xdg_positioner_set_reactive,
+	.set_parent_size = xdg_positioner_set_parent_size,
+	.set_parent_configure = xdg_positioner_set_parent_configure,
+};
+
 static void xdg_wm_base_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
+}
+
+static void xdg_wm_base_create_positioner(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	uint32_t version = wl_resource_get_version(resource);
+	struct wl_resource *positioner = wl_resource_create(client, &xdg_positioner_interface, version, id);
+	if (!positioner) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+	owl_positioner *p = calloc(1, sizeof(owl_positioner));
+	if (!p) {
+		wl_resource_destroy(positioner);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+	wl_resource_set_implementation(positioner, &positioner_interface, p, xdg_positioner_destroy_handler);
 }
 
 static void xdg_wm_base_get_xdg_surface(
@@ -1515,6 +1634,7 @@ static void xdg_wm_base_pong(
 
 static const struct xdg_wm_base_interface wm_base_interface = {
 	.destroy = xdg_wm_base_destroy,
+	.create_positioner = xdg_wm_base_create_positioner,
 	.get_xdg_surface = xdg_wm_base_get_xdg_surface,
 	.pong = xdg_wm_base_pong,
 };
