@@ -371,6 +371,12 @@ static void focus_prev(dwc_server *server) {
 	}
 }
 
+static void toggle_fullscreen(dwc_server *server) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t) return;
+	owl_window_set_fullscreen(t->window, !t->window->fullscreen);
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
@@ -386,6 +392,18 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 
 static void on_window_map(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
+}
+
+static void on_window_fullscreen(owl_display *display, owl_window *window, void *data) {
+	dwc_server *server = data;
+	dwc_toplevel *toplevel = window->user_data;
+	if (!toplevel) return;
+
+	toplevel->is_fullscreen = window->fullscreen;
+	if (toplevel->is_fullscreen && is_visible(toplevel)) {
+		toplevel_focus(toplevel);
+	}
+	arrange(server);
 }
 
 static void on_window_destroy(owl_display *display, owl_window *window, void *data) {
@@ -521,6 +539,7 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_CREATE, on_window_create, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
+	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_FULLSCREEN, on_window_fullscreen, server);
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
@@ -697,6 +716,9 @@ bool server_dispatch(
 		break;
 	case ACTION_TOGGLE_TAG:
 		toggle_tag(server, int_arg);
+		break;
+	case ACTION_TOGGLE_FULLSCREEN:
+		toggle_fullscreen(server);
 		break;
 	case ACTION_LUA:
 	case ACTION_NONE:
