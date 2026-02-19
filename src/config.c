@@ -37,7 +37,7 @@ static void config_set_defaults(dwc_config *config) {
 		snprintf(name, sizeof(name), "%d", i + 1);
 		config->tag_names[i] = strdup(name);
 	}
-	config->master_factor = 0.5f;
+	config->master_factor = 0.55f;
 	config->num_master = 1;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
