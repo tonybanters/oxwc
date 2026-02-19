@@ -372,6 +372,71 @@ static void focus_prev(dwc_server *server) {
 	}
 }
 
+static void list_unlink(dwc_server *server, dwc_toplevel *t) {
+	if (t->prev) t->prev->next = t->next;
+	else server->toplevels = t->next;
+	if (t->next) t->next->prev = t->prev;
+	t->next = NULL;
+	t->prev = NULL;
+}
+
+static void list_insert_after(dwc_toplevel *t, dwc_toplevel *target) {
+	t->prev = target;
+	t->next = target->next;
+	if (target->next) target->next->prev = t;
+	target->next = t;
+}
+
+static void list_insert_before(dwc_server *server, dwc_toplevel *t, dwc_toplevel *target) {
+	t->next = target;
+	t->prev = target->prev;
+	if (target->prev) target->prev->next = t;
+	else server->toplevels = t;
+	target->prev = t;
+}
+
+/**
+ * moves the focused tiled window one slot along the stack, wraps at both ends
+ */
+static void move_in_stack(dwc_server *server, int dir) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t || !is_tiled(t)) return;
+
+	dwc_toplevel *target = NULL;
+	if (dir > 0) {
+		for (dwc_toplevel *o = t->next; o; o = o->next) {
+			if (is_tiled_on(o, t->output)) { target = o; break; }
+		}
+		if (target) {
+			list_unlink(server, t);
+			list_insert_after(t, target);
+		} else {
+			for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+				if (o != t && is_tiled_on(o, t->output)) { target = o; break; }
+			}
+			if (!target) return;
+			list_unlink(server, t);
+			list_insert_before(server, t, target);
+		}
+	} else {
+		for (dwc_toplevel *o = t->prev; o; o = o->prev) {
+			if (is_tiled_on(o, t->output)) { target = o; break; }
+		}
+		if (target) {
+			list_unlink(server, t);
+			list_insert_before(server, t, target);
+		} else {
+			for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+				if (o != t && is_tiled_on(o, t->output)) target = o;
+			}
+			if (!target) return;
+			list_unlink(server, t);
+			list_insert_after(t, target);
+		}
+	}
+	arrange(server);
+}
+
 static void toggle_fullscreen(dwc_server *server) {
 	dwc_toplevel *t = get_focused(server);
 	if (!t) return;
@@ -652,6 +717,8 @@ void toplevel_destroy(dwc_toplevel *toplevel) {
 	}
 	if (server->hovered == toplevel) server->hovered = NULL;
 
+	list_unlink(server, toplevel);
+
 	server->toplevel_count--;
 	free(toplevel);
 }
@@ -739,6 +806,12 @@ bool server_dispatch(
 		break;
 	case ACTION_TOGGLE_TAG:
 		toggle_tag(server, int_arg);
+		break;
+	case ACTION_MOVE_NEXT:
+		move_in_stack(server, 1);
+		break;
+	case ACTION_MOVE_PREV:
+		move_in_stack(server, -1);
 		break;
 	case ACTION_TOGGLE_FULLSCREEN:
 		toggle_fullscreen(server);
