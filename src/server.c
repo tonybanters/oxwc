@@ -378,6 +378,26 @@ static void toggle_fullscreen(dwc_server *server) {
 	owl_window_set_fullscreen(t->window, !t->window->fullscreen);
 }
 
+/**
+ * grows/shrinks the master area. in scrolling it resizes the focused column
+ * instead (like oxwm)
+ */
+static void adjust_master_factor(dwc_server *server, int percent) {
+	dwc_tag_state *ts = current_tag_state(server);
+	ts->mfact += percent / 100.0f;
+	if (ts->mfact < 0.05f) ts->mfact = 0.05f;
+	if (ts->mfact > 0.95f) ts->mfact = 0.95f;
+	arrange(server);
+}
+
+static void inc_num_master(dwc_server *server, int delta) {
+	dwc_tag_state *ts = current_tag_state(server);
+	ts->nmaster += delta;
+	if (ts->nmaster < 0) ts->nmaster = 0;
+	if (ts->nmaster > 16) ts->nmaster = 16;
+	arrange(server);
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
@@ -722,6 +742,12 @@ bool server_dispatch(
 		break;
 	case ACTION_TOGGLE_FULLSCREEN:
 		toggle_fullscreen(server);
+		break;
+	case ACTION_ADJUST_MASTER_FACTOR:
+		adjust_master_factor(server, int_arg);
+		break;
+	case ACTION_INC_NUM_MASTER:
+		inc_num_master(server, int_arg);
 		break;
 	case ACTION_LUA:
 	case ACTION_NONE:
