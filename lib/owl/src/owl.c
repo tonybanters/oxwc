@@ -1664,9 +1664,28 @@ static void xdg_popup_grab(
 	}
 }
 
+static void xdg_popup_reposition(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *positioner,
+        uint32_t token
+    ) {
+	owl_popup *popup = wl_resource_get_user_data(resource);
+	owl_positioner *pos = positioner ? wl_resource_get_user_data(positioner) : NULL;
+	if (!popup || !pos) return;
+
+	popup->positioner = *pos;
+	popup_unconstrain(popup);
+	if (wl_resource_get_version(resource) >= XDG_POPUP_REPOSITIONED_SINCE_VERSION) {
+		xdg_popup_send_repositioned(resource, token);
+	}
+	popup_send_configure(popup);
+}
+
 static const struct xdg_popup_interface popup_interface = {
 	.destroy = xdg_popup_destroy,
 	.grab = xdg_popup_grab,
+	.reposition = xdg_popup_reposition,
 };
 
 static void xdg_popup_destroy_handler(struct wl_resource *resource) {
