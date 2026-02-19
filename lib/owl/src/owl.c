@@ -755,6 +755,8 @@ static void subsurface_destroy_handler(struct wl_resource *resource) {
 		wl_list_remove(&surface->child_link);
 		surface->parent = NULL;
 	}
+	surface->sub_x = 0;
+	surface->sub_y = 0;
 }
 
 static const struct wl_subsurface_interface subsurface_interface = {
