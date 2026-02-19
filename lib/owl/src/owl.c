@@ -1498,6 +1498,33 @@ static void positioner_place(
 	*y += p->offset_y;
 }
 
+/**
+ * anchor and gravity share numbering in xdg-shell so one table does both
+ */
+static uint32_t flip_x(uint32_t v) {
+	switch (v) {
+	case XDG_POSITIONER_ANCHOR_LEFT: return XDG_POSITIONER_ANCHOR_RIGHT;
+	case XDG_POSITIONER_ANCHOR_RIGHT: return XDG_POSITIONER_ANCHOR_LEFT;
+	case XDG_POSITIONER_ANCHOR_TOP_LEFT: return XDG_POSITIONER_ANCHOR_TOP_RIGHT;
+	case XDG_POSITIONER_ANCHOR_TOP_RIGHT: return XDG_POSITIONER_ANCHOR_TOP_LEFT;
+	case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT: return XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT;
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT: return XDG_POSITIONER_ANCHOR_BOTTOM_LEFT;
+	default: return v;
+	}
+}
+
+static uint32_t flip_y(uint32_t v) {
+	switch (v) {
+	case XDG_POSITIONER_ANCHOR_TOP: return XDG_POSITIONER_ANCHOR_BOTTOM;
+	case XDG_POSITIONER_ANCHOR_BOTTOM: return XDG_POSITIONER_ANCHOR_TOP;
+	case XDG_POSITIONER_ANCHOR_TOP_LEFT: return XDG_POSITIONER_ANCHOR_BOTTOM_LEFT;
+	case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT: return XDG_POSITIONER_ANCHOR_TOP_LEFT;
+	case XDG_POSITIONER_ANCHOR_TOP_RIGHT: return XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT;
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT: return XDG_POSITIONER_ANCHOR_TOP_RIGHT;
+	default: return v;
+	}
+}
+
 static void popup_parent_origin(owl_popup *popup, int *x, int *y) {
 	if (popup->parent_popup) {
 		owl_popup_get_position(popup->parent_popup, x, y);
@@ -1522,6 +1549,26 @@ owl_window *owl_popup_root_window(owl_popup *popup) {
 		popup = popup->parent_popup;
 	}
 	return popup ? popup->parent_window : NULL;
+}
+
+/**
+ * flip, then slide, then resize, per axis (the order xdg-shell suggests)
+ */
+static void popup_unconstrain(owl_popup *popup) {
+	owl_positioner *p = &popup->positioner;
+	uint32_t adj = p->constraint_adjustment;
+	int w = p->width > 0 ? p->width : 1;
+	int h = p->height > 0 ? p->height : 1;
+	int x, y;
+	positioner_place(p, p->anchor, p->gravity, w, h, &x, &y);
+
+	int px, py;
+	popup_parent_origin(popup, &px, &py);
+
+	popup->x = x;
+	popup->y = y;
+	popup->width = w > 0 ? w : 1;
+	popup->height = h > 0 ? h : 1;
 }
 
 static void popup_send_configure(owl_popup *popup) {
@@ -1704,6 +1751,7 @@ static void xdg_surface_get_popup(
 	wl_list_insert(&window->display->popups, &popup->link);
 
 	if (popup_has_parent(popup)) {
+		popup_unconstrain(popup);
 		popup_send_configure(popup);
 	}
 }
