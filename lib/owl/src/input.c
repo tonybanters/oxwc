@@ -624,6 +624,15 @@ static void keyboard_destroy_handler(struct wl_resource *resource) {
     }
 }
 
+/**
+ * only the client under the pointer gets to change the cursor, otherwise
+ * xwayland's root cursor (the X) shows up over wayland windows
+ */
+bool owl_pointer_focus_is_client(owl_display *display, struct wl_client *client) {
+    owl_surface *focus = display->pointer_focus;
+    return focus && focus->resource && wl_resource_get_client(focus->resource) == client;
+}
+
 static void pointer_set_cursor(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -636,6 +645,7 @@ static void pointer_set_cursor(
     owl_pointer *pointer = wl_resource_get_user_data(resource);
 
     owl_display *display = pointer->display;
+    if (!owl_pointer_focus_is_client(display, client)) return;
 
     if (!surface_resource) {
         display->cursor_surface = NULL;

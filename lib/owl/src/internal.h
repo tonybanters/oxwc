@@ -311,6 +311,7 @@ void owl_input_process_events(owl_display *display);
 void owl_render_init(owl_display *display);
 void owl_render_cleanup(owl_display *display);
 void owl_render_frame(owl_display *display, owl_output *output);
+bool owl_pointer_focus_is_client(owl_display *display, struct wl_client *client);
 owl_surface *owl_surface_at(owl_display *display, double x, double y);
 
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window);
