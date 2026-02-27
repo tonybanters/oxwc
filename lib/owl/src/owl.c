@@ -2195,6 +2195,32 @@ static void layer_surface_set_anchor(
 	surface->anchor = anchor;
 }
 
+static void layer_surface_set_exclusive_zone(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t zone
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->exclusive_zone = zone;
+}
+
+static void layer_surface_set_margin(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t top,
+        int32_t right,
+        int32_t bottom,
+        int32_t left
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->margin_top = top;
+	surface->margin_right = right;
+	surface->margin_bottom = bottom;
+	surface->margin_left = left;
+}
+
 static void layer_surface_ack_configure(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -2211,6 +2237,8 @@ static void layer_surface_destroy(struct wl_client *client, struct wl_resource *
 static const struct zwlr_layer_surface_v1_interface layer_surf_interface = {
 	.set_size = layer_surface_set_size,
 	.set_anchor = layer_surface_set_anchor,
+	.set_exclusive_zone = layer_surface_set_exclusive_zone,
+	.set_margin = layer_surface_set_margin,
 	.ack_configure = layer_surface_ack_configure,
 	.destroy = layer_surface_destroy,
 };
