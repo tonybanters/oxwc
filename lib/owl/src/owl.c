@@ -619,6 +619,9 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 		if (layer_surface && !layer_surface->mapped) {
 			layer_surface->mapped = true;
 			owl_invoke_layer_surface_callback(surface->display, OWL_LAYER_SURFACE_EVENT_MAP, layer_surface);
+			if (layer_surface->keyboard_interactivity == OWL_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
+				owl_seat_set_keyboard_focus(surface->display, surface);
+			}
 		}
 
 		for (int i = 0; i < surface->display->output_count; i++) {
@@ -2253,6 +2256,16 @@ static void layer_surface_set_margin(
 	surface->margin_left = left;
 }
 
+static void layer_surface_set_keyboard_interactivity(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t keyboard_interactivity
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->keyboard_interactivity = keyboard_interactivity;
+}
+
 static void layer_surface_get_popup(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -2304,6 +2317,7 @@ static const struct zwlr_layer_surface_v1_interface layer_surf_interface = {
 	.set_anchor = layer_surface_set_anchor,
 	.set_exclusive_zone = layer_surface_set_exclusive_zone,
 	.set_margin = layer_surface_set_margin,
+	.set_keyboard_interactivity = layer_surface_set_keyboard_interactivity,
 	.get_popup = layer_surface_get_popup,
 	.ack_configure = layer_surface_ack_configure,
 	.destroy = layer_surface_destroy,
@@ -2405,6 +2419,7 @@ static void layer_shell_get_layer_surface(
 	ls->namespace = namespace ? strdup(namespace) : NULL;
 	ls->anchor = 0;
 	ls->exclusive_zone = 0;
+	ls->keyboard_interactivity = OWL_KEYBOARD_INTERACTIVITY_NONE;
 	ls->mapped = false;
 
 	uint32_t version = wl_resource_get_version(resource);

@@ -38,6 +38,12 @@ typedef enum {
 } owl_anchor;
 
 typedef enum {
+	OWL_KEYBOARD_INTERACTIVITY_NONE = 0,
+	OWL_KEYBOARD_INTERACTIVITY_EXCLUSIVE = 1,
+	OWL_KEYBOARD_INTERACTIVITY_ON_DEMAND = 2,
+} owl_keyboard_interactivity;
+
+typedef enum {
 	OWL_MOD_SHIFT = 1,
 	OWL_MOD_CTRL = 2,
 	OWL_MOD_ALT = 4,
@@ -162,6 +168,7 @@ typedef struct owl_layer_surface {
 	int32_t margin_right;
 	int32_t margin_bottom;
 	int32_t margin_left;
+	owl_keyboard_interactivity keyboard_interactivity;
 	int32_t width;
 	int32_t height;
 	char *namespace;
