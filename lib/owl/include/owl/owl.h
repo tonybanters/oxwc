@@ -20,6 +20,24 @@ struct xkb_state;
 struct wl_event_source;
 
 typedef enum {
+	OWL_LAYER_BACKGROUND = 0,
+	OWL_LAYER_BOTTOM = 1,
+	OWL_LAYER_TOP = 2,
+	OWL_LAYER_OVERLAY = 3,
+} owl_layer;
+
+typedef enum {
+	OWL_ANCHOR_TOP = 1,
+	OWL_ANCHOR_BOTTOM = 2,
+	OWL_ANCHOR_LEFT = 4,
+	OWL_ANCHOR_RIGHT = 8,
+	OWL_ANCHOR_TOP_EDGE = OWL_ANCHOR_TOP | OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT,
+	OWL_ANCHOR_BOTTOM_EDGE = OWL_ANCHOR_BOTTOM | OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT,
+	OWL_ANCHOR_LEFT_EDGE = OWL_ANCHOR_LEFT | OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM,
+	OWL_ANCHOR_RIGHT_EDGE = OWL_ANCHOR_RIGHT | OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM,
+} owl_anchor;
+
+typedef enum {
 	OWL_MOD_SHIFT = 1,
 	OWL_MOD_CTRL = 2,
 	OWL_MOD_ALT = 4,
@@ -129,6 +147,29 @@ typedef struct owl_window {
 	struct wl_list link;
 } owl_window;
 
+typedef struct owl_layer_surface {
+	owl_layer layer;
+	uint32_t anchor;
+	int32_t exclusive_zone;
+	int32_t margin_top;
+	int32_t margin_right;
+	int32_t margin_bottom;
+	int32_t margin_left;
+	int32_t width;
+	int32_t height;
+	char *namespace;
+	bool mapped;
+
+	owl_display *display;
+	owl_surface *surface;
+	struct wl_resource *layer_surface_resource;
+	owl_output *output;
+	int32_t configured_width;
+	int32_t configured_height;
+	uint32_t pending_serial;
+	bool initial_configure_sent;
+} owl_layer_surface;
+
 typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
@@ -142,6 +183,7 @@ const char *owl_display_get_socket(owl_display *display);
 void owl_display_get_pointer(owl_display *display, int *x, int *y);
 owl_window **owl_display_get_windows(owl_display *display, int *count);
 owl_output **owl_display_get_outputs(owl_display *display, int *count);
+owl_layer_surface **owl_display_get_layer_surfaces(owl_display *display, int *count);
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display);
 void owl_display_request_frame(owl_display *display);
 

@@ -11,6 +11,7 @@
 #define OWL_MAX_OUTPUTS 8
 #define OWL_MAX_WINDOWS 64
 #define OWL_MAX_CALLBACKS 8
+#define OWL_MAX_LAYER_SURFACES 16
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
@@ -96,6 +97,7 @@ typedef struct owl_popup {
 	owl_window *window;
 	owl_window *parent_window;
 	struct owl_popup *parent_popup;
+	owl_layer_surface *parent_layer;
 	owl_positioner positioner;
 	int x;
 	int y;
@@ -210,6 +212,8 @@ struct owl_display {
 	output_callback_entry output_callbacks[3][OWL_MAX_CALLBACKS];
 	int output_callback_count[3];
 	int layer_surface_callback_count[4];
+
+	owl_layer_surface *layer_surfaces[OWL_MAX_LAYER_SURFACES];
 	int layer_surface_count;
 	struct wl_global *layer_shell_global;
 
@@ -316,6 +320,10 @@ void owl_xdg_shell_cleanup(owl_display *display);
 void owl_xdg_toplevel_send_configure(owl_window *window, int width, int height);
 void owl_xdg_toplevel_send_close(owl_window *window);
 void owl_window_map(owl_window *window);
+
+void owl_layer_shell_init(owl_display *display);
+void owl_layer_shell_cleanup(owl_display *display);
+void owl_layer_surface_send_initial_configure(owl_layer_surface *ls);
 
 void owl_seat_init(owl_display *display);
 void owl_seat_cleanup(owl_display *display);

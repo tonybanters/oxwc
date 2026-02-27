@@ -24,6 +24,7 @@
 #include <wayland-server-protocol.h>
 
 #include "xdg-shell-protocol.h"
+#include "wlr-layer-shell-unstable-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -341,6 +342,10 @@ static void surface_state_cleanup(owl_surface_state *state) {
 }
 
 static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface);
+static owl_layer_surface *find_layer_surface_for_surface(
+        owl_display *display,
+        owl_surface *surface
+    );
 
 typedef struct owl_region {
 	struct wl_list ops;
@@ -364,6 +369,13 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 		window->surface = NULL;
 		if (window->xdg_surface_resource)
 			wl_resource_destroy(window->xdg_surface_resource);
+	}
+
+	owl_layer_surface *ls = find_layer_surface_for_surface(display, surface);
+	if (ls) {
+		ls->surface = NULL;
+		if (ls->layer_surface_resource)
+			wl_resource_destroy(ls->layer_surface_resource);
 	}
 
 	if (display->cursor_surface == surface)
@@ -493,6 +505,17 @@ owl_surface *owl_surface_tree_at(
 	return NULL;
 }
 
+static owl_layer_surface *find_layer_surface_for_surface(
+        owl_display *display,
+        owl_surface *surface
+    ) {
+	for (int i = 0; i < display->layer_surface_count; i++) {
+		owl_layer_surface *ls = display->layer_surfaces[i];
+		if (ls->surface == surface) return ls;
+	}
+	return NULL;
+}
+
 static void surface_commit(struct wl_client *client, struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -516,6 +539,9 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 
 	wl_list_insert_list(&surface->current.frame_callbacks, &surface->pending.frame_callbacks);
 	wl_list_init(&surface->pending.frame_callbacks);
+
+	owl_layer_surface *ls = find_layer_surface_for_surface(surface->display, surface);
+	if (ls) owl_layer_surface_send_initial_configure(ls);
 
 	if (surface->current.buffer) {
 		static int pixel_debug = -1;
@@ -556,6 +582,11 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 		} else if (window && window->popup && !window->mapped) {
 			window->mapped = true;
 			window->popup->mapped = true;
+		}
+
+		owl_layer_surface *layer_surface = find_layer_surface_for_surface(surface->display, surface);
+		if (layer_surface && !layer_surface->mapped) {
+			layer_surface->mapped = true;
 		}
 
 		for (int i = 0; i < surface->display->output_count; i++) {
@@ -1585,6 +1616,7 @@ static void popup_send_configure(owl_popup *popup) {
 }
 
 static bool popup_has_parent(owl_popup *popup) {
+	return popup->parent_popup || popup->parent_window || popup->parent_layer;
 }
 
 static void popup_restore_keyboard_focus(owl_popup *popup) {
@@ -1597,6 +1629,9 @@ static void popup_restore_keyboard_focus(owl_popup *popup) {
 
 	owl_popup *top = popup;
 	while (top && top->parent_popup) top = top->parent_popup;
+	if (top && top->parent_layer && top->parent_layer->surface) {
+		owl_seat_set_keyboard_focus(display, top->parent_layer->surface);
+	}
 }
 
 void owl_popup_dismiss_grab(owl_display *display) {
@@ -2094,6 +2129,216 @@ void owl_window_map(owl_window *window) {
 	}
 }
 
+static uint32_t layer_surface_configure_serial = 1;
+
+static void layer_surface_set_size(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t width,
+        uint32_t height
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->width = width;
+	surface->height = height;
+}
+
+static void layer_surface_set_anchor(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t anchor
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->anchor = anchor;
+}
+
+static void layer_surface_ack_configure(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+}
+
+static void layer_surface_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwlr_layer_surface_v1_interface layer_surf_interface = {
+	.set_size = layer_surface_set_size,
+	.set_anchor = layer_surface_set_anchor,
+	.ack_configure = layer_surface_ack_configure,
+	.destroy = layer_surface_destroy,
+};
+
+static void layer_surface_destroy_handler(struct wl_resource *resource) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	if (surface->mapped) {
+		surface->mapped = false;
+	}
+
+	owl_display *display = surface->display;
+	for (int i = 0; i < display->layer_surface_count; i++) {
+		if (display->layer_surfaces[i] == surface) {
+			for (int j = i; j < display->layer_surface_count - 1; j++) {
+				display->layer_surfaces[j] = display->layer_surfaces[j + 1];
+			}
+			display->layer_surface_count--;
+			break;
+		}
+	}
+	free(surface);
+}
+
+static void owl_layer_surface_send_configure_impl(
+        owl_layer_surface *ls,
+        uint32_t width,
+        uint32_t height
+    ) {
+	if (!ls || !ls->layer_surface_resource) return;
+
+	owl_output *output = ls->output;
+	if (!output && ls->display->output_count > 0) {
+		output = ls->display->outputs[0];
+	}
+	if (!output) return;
+
+	int out_w = output->width;
+	int out_h = output->height;
+
+	if (width == 0) {
+		if ((ls->anchor & (OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT)) == (OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT)) {
+			width = out_w - ls->margin_left - ls->margin_right;
+		}
+	}
+	if (height == 0) {
+		if ((ls->anchor & (OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM)) == (OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM)) {
+			height = out_h - ls->margin_top - ls->margin_bottom;
+		}
+	}
+
+	ls->configured_width = width;
+	ls->configured_height = height;
+	ls->pending_serial = layer_surface_configure_serial;
+
+	zwlr_layer_surface_v1_send_configure(ls->layer_surface_resource, layer_surface_configure_serial++, width, height);
+}
+
+static void layer_shell_get_layer_surface(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface_resource,
+        struct wl_resource *output_resource,
+        uint32_t layer,
+        const char *namespace
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+	owl_surface *wl_surface = owl_surface_from_resource(surface_resource);
+
+	if (!wl_surface) {
+		wl_resource_post_error(resource, ZWLR_LAYER_SHELL_V1_ERROR_ROLE, "surface is null");
+		return;
+	}
+
+	if (layer > ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY) {
+		wl_resource_post_error(resource, ZWLR_LAYER_SHELL_V1_ERROR_INVALID_LAYER, "invalid layer %d", layer);
+		return;
+	}
+
+	owl_layer_surface *ls = calloc(1, sizeof(owl_layer_surface));
+	if (!ls) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	ls->display = display;
+	ls->surface = wl_surface;
+	ls->layer = layer;
+	ls->namespace = namespace ? strdup(namespace) : NULL;
+	ls->anchor = 0;
+	ls->exclusive_zone = 0;
+	ls->mapped = false;
+
+	uint32_t version = wl_resource_get_version(resource);
+	ls->layer_surface_resource = wl_resource_create(client, &zwlr_layer_surface_v1_interface, version, id);
+	if (!ls->layer_surface_resource) {
+		free(ls->namespace);
+		free(ls);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(ls->layer_surface_resource, &layer_surf_interface, ls, layer_surface_destroy_handler);
+
+	if (display->layer_surface_count < OWL_MAX_LAYER_SURFACES) {
+		display->layer_surfaces[display->layer_surface_count++] = ls;
+	}
+	ls->initial_configure_sent = false;
+}
+
+static void layer_shell_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwlr_layer_shell_v1_interface layer_shell_interface = {
+	.get_layer_surface = layer_shell_get_layer_surface,
+	.destroy = layer_shell_destroy,
+};
+
+static void layer_shell_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 4 ? version : 4;
+
+	struct wl_resource *resource = wl_resource_create(client, &zwlr_layer_shell_v1_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &layer_shell_interface, display, NULL);
+}
+
+void owl_layer_shell_init(owl_display *display) {
+	display->layer_shell_global = wl_global_create(display->wayland_display,
+		&zwlr_layer_shell_v1_interface, 4, display, layer_shell_bind);
+
+	if (!display->layer_shell_global) {
+		fprintf(stderr, "owl: failed to create layer_shell global\n");
+		return;
+	}
+}
+
+void owl_layer_shell_cleanup(owl_display *display) {
+	if (display->layer_shell_global) {
+		wl_global_destroy(display->layer_shell_global);
+		display->layer_shell_global = NULL;
+	}
+}
+
+void owl_layer_surface_send_initial_configure(owl_layer_surface *ls) {
+	if (!ls || ls->initial_configure_sent) return;
+	ls->initial_configure_sent = true;
+	owl_layer_surface_send_configure_impl(ls, ls->width, ls->height);
+}
+
+owl_layer_surface **owl_display_get_layer_surfaces(owl_display *display, int *count) {
+	if (!display || !count) {
+		if (count) *count = 0;
+		return NULL;
+	}
+	*count = display->layer_surface_count;
+	return display->layer_surfaces;
+}
+
 struct wl_event_loop *owl_display_get_event_loop(owl_display *display) {
 	return display ? display->event_loop : NULL;
 }
@@ -2288,6 +2533,14 @@ static void setup_connector(
 
 static void remove_output(owl_display *display, int index) {
 	owl_output *output = display->outputs[index];
+
+	for (int i = 0; i < display->layer_surface_count; i++) {
+		owl_layer_surface *ls = display->layer_surfaces[i];
+		if (!ls || ls->output != output) continue;
+		ls->output = NULL;
+		ls->mapped = false;
+		if (ls->layer_surface_resource) zwlr_layer_surface_v1_send_closed(ls->layer_surface_resource);
+	}
 	if (display->pointer_output == output) display->pointer_output = NULL;
 
 	owl_window *window;
@@ -2649,6 +2902,7 @@ owl_display *owl_display_create(void) {
 	owl_seat_init(display);
 	owl_surface_init(display);
 	owl_xdg_shell_init(display);
+	owl_layer_shell_init(display);
 	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -2668,6 +2922,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
+	owl_layer_shell_cleanup(display);
 	owl_xdg_shell_cleanup(display);
 	owl_surface_cleanup(display);
 	owl_seat_cleanup(display);

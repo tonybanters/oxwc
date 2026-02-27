@@ -122,6 +122,22 @@ static rect get_usable_area(dwc_server *server, owl_output *output) {
 	rect area = {output->x, output->y, output->width, output->height};
 
 	int layer_count = 0;
+	owl_layer_surface **layers = owl_display_get_layer_surfaces(server->display, &layer_count);
+
+	for (int i = 0; i < layer_count; i++) {
+		owl_layer_surface *layer_surface = layers[i];
+		if (!layer_surface->mapped) continue;
+		if (layer_surface->output != output) continue;
+
+		int exclusive_zone = layer_surface->exclusive_zone;
+		if (exclusive_zone <= 0) continue;
+
+		uint32_t anchor = layer_surface->anchor;
+		int margin_top = layer_surface->margin_top;
+		int margin_right = layer_surface->margin_right;
+		int margin_bottom = layer_surface->margin_bottom;
+		int margin_left = layer_surface->margin_left;
+	}
 
 	return area;
 }
