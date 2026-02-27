@@ -127,6 +127,11 @@ typedef struct {
 	owl_output_callback callback;
 	void *data;
 } output_callback_entry;
+
+typedef struct {
+	owl_layer_surface_callback callback;
+	void *data;
+} layer_surface_callback_entry;
 #define OWL_MAX_MIME_TYPES 16
 
 typedef struct owl_data_source {
@@ -211,6 +216,8 @@ struct owl_display {
 
 	output_callback_entry output_callbacks[3][OWL_MAX_CALLBACKS];
 	int output_callback_count[3];
+
+	layer_surface_callback_entry layer_surface_callbacks[4][OWL_MAX_CALLBACKS];
 	int layer_surface_callback_count[4];
 
 	owl_layer_surface *layer_surfaces[OWL_MAX_LAYER_SURFACES];
@@ -323,6 +330,11 @@ void owl_window_map(owl_window *window);
 
 void owl_layer_shell_init(owl_display *display);
 void owl_layer_shell_cleanup(owl_display *display);
+void owl_invoke_layer_surface_callback(
+        owl_display *display,
+        owl_layer_surface_event type,
+        owl_layer_surface *surface
+    );
 void owl_layer_surface_send_initial_configure(owl_layer_surface *ls);
 
 void owl_seat_init(owl_display *display);

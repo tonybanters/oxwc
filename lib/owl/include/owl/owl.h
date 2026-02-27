@@ -73,6 +73,13 @@ typedef enum {
 } owl_output_event;
 
 typedef enum {
+	OWL_LAYER_SURFACE_EVENT_CREATE,
+	OWL_LAYER_SURFACE_EVENT_DESTROY,
+	OWL_LAYER_SURFACE_EVENT_MAP,
+	OWL_LAYER_SURFACE_EVENT_UNMAP,
+} owl_layer_surface_event;
+
+typedef enum {
 	OWL_RENDER_TARGET_OUTPUT,
 	OWL_RENDER_TARGET_SCREENCAST,
 	OWL_RENDER_TARGET_SCREENSHOT,
@@ -173,6 +180,7 @@ typedef struct owl_layer_surface {
 typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
+typedef void (*owl_layer_surface_callback)(owl_display *display, owl_layer_surface *surface, void *data);
 typedef void (*owl_render_callback)(owl_display *display, owl_window *window, void *data);
 
 owl_display *owl_display_create(void);
@@ -212,6 +220,12 @@ void owl_set_output_callback(
         owl_display *display,
         owl_output_event type,
         owl_output_callback callback,
+        void *data
+    );
+void owl_set_layer_surface_callback(
+        owl_display *display,
+        owl_layer_surface_event type,
+        owl_layer_surface_callback callback,
         void *data
     );
 

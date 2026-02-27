@@ -96,6 +96,21 @@ void owl_set_output_callback(
 	display->output_callback_count[type]++;
 }
 
+void owl_set_layer_surface_callback(
+        owl_display *display,
+        owl_layer_surface_event type,
+        owl_layer_surface_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type > OWL_LAYER_SURFACE_EVENT_UNMAP) return;
+
+	int count = display->layer_surface_callback_count[type];
+
+	display->layer_surface_callbacks[type][count].callback = callback;
+	display->layer_surface_callbacks[type][count].data = data;
+	display->layer_surface_callback_count[type]++;
+}
+
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
@@ -130,6 +145,22 @@ void owl_invoke_output_callback(owl_display *display, owl_output_event type, owl
 		output_callback_entry *entry = &display->output_callbacks[type][i];
 		if (entry->callback) {
 			entry->callback(display, output, entry->data);
+		}
+	}
+}
+
+void owl_invoke_layer_surface_callback(
+        owl_display *display,
+        owl_layer_surface_event type,
+        owl_layer_surface *surface
+    ) {
+	if (!display || type < 0 || type > OWL_LAYER_SURFACE_EVENT_UNMAP) return;
+
+	int count = display->layer_surface_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		layer_surface_callback_entry *entry = &display->layer_surface_callbacks[type][i];
+		if (entry->callback) {
+			entry->callback(display, surface, entry->data);
 		}
 	}
 }
@@ -587,6 +618,7 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 		owl_layer_surface *layer_surface = find_layer_surface_for_surface(surface->display, surface);
 		if (layer_surface && !layer_surface->mapped) {
 			layer_surface->mapped = true;
+			owl_invoke_layer_surface_callback(surface->display, OWL_LAYER_SURFACE_EVENT_MAP, layer_surface);
 		}
 
 		for (int i = 0; i < surface->display->output_count; i++) {
@@ -2285,7 +2317,10 @@ static void layer_surface_destroy_handler(struct wl_resource *resource) {
 
 	if (surface->mapped) {
 		surface->mapped = false;
+		owl_invoke_layer_surface_callback(surface->display, OWL_LAYER_SURFACE_EVENT_UNMAP, surface);
 	}
+
+	owl_invoke_layer_surface_callback(surface->display, OWL_LAYER_SURFACE_EVENT_DESTROY, surface);
 
 	owl_display *display = surface->display;
 	for (int i = 0; i < display->layer_surface_count; i++) {
@@ -2386,6 +2421,8 @@ static void layer_shell_get_layer_surface(
 	if (display->layer_surface_count < OWL_MAX_LAYER_SURFACES) {
 		display->layer_surfaces[display->layer_surface_count++] = ls;
 	}
+
+	owl_invoke_layer_surface_callback(display, OWL_LAYER_SURFACE_EVENT_CREATE, ls);
 	ls->initial_configure_sent = false;
 }
 
