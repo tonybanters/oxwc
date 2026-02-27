@@ -2221,6 +2221,22 @@ static void layer_surface_set_margin(
 	surface->margin_left = left;
 }
 
+static void layer_surface_get_popup(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *popup_resource
+    ) {
+	owl_layer_surface *ls = wl_resource_get_user_data(resource);
+	owl_popup *popup = popup_resource ? wl_resource_get_user_data(popup_resource) : NULL;
+	if (!ls || !popup) return;
+
+	popup->parent_layer = ls;
+	popup->parent_window = NULL;
+	popup->parent_popup = NULL;
+	popup_unconstrain(popup);
+	popup_send_configure(popup);
+}
+
 static void layer_surface_ack_configure(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -2234,13 +2250,33 @@ static void layer_surface_destroy(struct wl_client *client, struct wl_resource *
 	wl_resource_destroy(resource);
 }
 
+static void layer_surface_set_layer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t layer
+    ) {
+	owl_layer_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	surface->layer = layer;
+}
+
+static void layer_surface_set_exclusive_edge(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t edge
+    ) {
+}
+
 static const struct zwlr_layer_surface_v1_interface layer_surf_interface = {
 	.set_size = layer_surface_set_size,
 	.set_anchor = layer_surface_set_anchor,
 	.set_exclusive_zone = layer_surface_set_exclusive_zone,
 	.set_margin = layer_surface_set_margin,
+	.get_popup = layer_surface_get_popup,
 	.ack_configure = layer_surface_ack_configure,
 	.destroy = layer_surface_destroy,
+	.set_layer = layer_surface_set_layer,
+	.set_exclusive_edge = layer_surface_set_exclusive_edge,
 };
 
 static void layer_surface_destroy_handler(struct wl_resource *resource) {
