@@ -2297,6 +2297,8 @@ static void layer_surface_destroy_handler(struct wl_resource *resource) {
 			break;
 		}
 	}
+
+	free(surface->namespace);
 	free(surface);
 }
 
