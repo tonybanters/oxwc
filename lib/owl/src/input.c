@@ -146,6 +146,89 @@ static owl_window *find_window_at(
     return NULL;
 }
 
+static void get_layer_surface_position(
+        owl_layer_surface *ls,
+        owl_output *output,
+        int *x,
+        int *y
+    ) {
+    int out_w = output->width;
+    int out_h = output->height;
+    int surf_w = ls->configured_width;
+    int surf_h = ls->configured_height;
+
+    if (ls->anchor & OWL_ANCHOR_LEFT) {
+        *x = ls->margin_left;
+    } else if (ls->anchor & OWL_ANCHOR_RIGHT) {
+        *x = out_w - surf_w - ls->margin_right;
+    } else {
+        *x = (out_w - surf_w) / 2;
+    }
+
+    if (ls->anchor & OWL_ANCHOR_TOP) {
+        *y = ls->margin_top;
+    } else if (ls->anchor & OWL_ANCHOR_BOTTOM) {
+        *y = out_h - surf_h - ls->margin_bottom;
+    } else {
+        *y = (out_h - surf_h) / 2;
+    }
+}
+
+static owl_layer_surface *find_layer_surface_at(
+        owl_display *display,
+        int px,
+        int py,
+        owl_layer layer,
+        int *out_x,
+        int *out_y
+    ) {
+    for (int i = display->layer_surface_count - 1; i >= 0; i--) {
+        owl_layer_surface *ls = display->layer_surfaces[i];
+        if (!ls || ls->layer != layer || !ls->mapped || !ls->surface) continue;
+        owl_output *output = ls->output;
+        if (!output) continue;
+
+        int w = ls->configured_width;
+        int h = ls->configured_height;
+        if (w <= 0 || h <= 0) continue;
+
+        int x, y;
+        get_layer_surface_position(ls, output, &x, &y);
+        x += output->x;
+        y += output->y;
+
+        if (px >= x && px < x + w && py >= y && py < y + h) {
+            *out_x = x;
+            *out_y = y;
+            return ls;
+        }
+    }
+    return NULL;
+}
+
+static bool layer_target_at(
+        owl_display *display,
+        double px,
+        double py,
+        owl_layer layer,
+        owl_surface **out_surface,
+        double *out_x,
+        double *out_y
+    ) {
+    int ls_x, ls_y;
+    owl_layer_surface *ls = find_layer_surface_at(display, (int)px, (int)py, layer, &ls_x, &ls_y);
+    if (!ls || !ls->surface) return false;
+
+    owl_surface *target = owl_surface_tree_at(ls->surface, px - ls_x, py - ls_y, out_x, out_y);
+    if (!target) {
+        target = ls->surface;
+        *out_x = px - ls_x;
+        *out_y = py - ls_y;
+    }
+    *out_surface = target;
+    return true;
+}
+
 static bool window_target_at(
         owl_display *display,
         double px,
@@ -182,7 +265,9 @@ static bool pointer_target_raw(
         double *out_y
     ) {
     if (owl_popup_surface_at(display, px, py, out_surface, out_x, out_y)) return true;
+    if (layer_target_at(display, px, py, OWL_LAYER_OVERLAY, out_surface, out_x, out_y)) return true;
     if (window_target_at(display, px, py, true, out_surface, out_x, out_y)) return true;
+    if (layer_target_at(display, px, py, OWL_LAYER_TOP, out_surface, out_x, out_y)) return true;
     if (window_target_at(display, px, py, false, out_surface, out_x, out_y)) return true;
     return false;
 }
