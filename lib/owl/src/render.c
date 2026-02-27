@@ -433,6 +433,53 @@ void owl_render_builtin_cursor(owl_display *display, int x, int y) {
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+static void owl_layer_surface_get_position(
+        owl_layer_surface *ls,
+        owl_output *output,
+        int *x,
+        int *y
+    ) {
+    int out_w = output->width;
+    int out_h = output->height;
+    int surf_w, surf_h;
+
+    uint32_t both_horiz = OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT;
+    uint32_t both_vert = OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM;
+
+    if ((ls->anchor & both_horiz) == both_horiz) {
+        *x = (out_w - surf_w) / 2;
+    } else if (ls->anchor & OWL_ANCHOR_LEFT) {
+        *x = ls->margin_left;
+    } else if (ls->anchor & OWL_ANCHOR_RIGHT) {
+        *x = out_w - surf_w - ls->margin_right;
+    } else {
+        *x = (out_w - surf_w) / 2;
+    }
+
+    if ((ls->anchor & both_vert) == both_vert) {
+        *y = (out_h - surf_h) / 2;
+    } else if (ls->anchor & OWL_ANCHOR_TOP) {
+        *y = ls->margin_top;
+    } else if (ls->anchor & OWL_ANCHOR_BOTTOM) {
+        *y = out_h - surf_h - ls->margin_bottom;
+    } else {
+        *y = (out_h - surf_h) / 2;
+    }
+}
+
+static void render_layer_surfaces(owl_display *display, owl_output *output, owl_layer layer) {
+    for (int i = 0; i < display->layer_surface_count; i++) {
+        owl_layer_surface *ls = display->layer_surfaces[i];
+        if (ls->layer != layer || !ls->mapped || !ls->surface || !ls->surface->has_content) {
+            continue;
+        }
+        if (ls->output != output) continue;
+        int x, y;
+        owl_layer_surface_get_position(ls, output, &x, &y);
+        owl_render_surface_tree(display, ls->surface, output->x + x, output->y + y);
+    }
+}
+
 static void render_windows(owl_display *display, owl_output *output, bool fullscreen) {
     owl_window *window;
     wl_list_for_each_reverse(window, &display->windows, link) {

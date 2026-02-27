@@ -351,6 +351,7 @@ bool owl_popup_surface_at(
         double *out_y
     );
 void owl_popup_dismiss_grab(owl_display *display);
+void owl_layer_surface_get_origin(owl_layer_surface *ls, int *x, int *y);
 
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface);
 void owl_render_surface(

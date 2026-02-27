@@ -1238,6 +1238,46 @@ void owl_window_raise(owl_window *window) {
 	wl_list_insert(&window->display->windows, &window->link);
 }
 
+void owl_layer_surface_get_origin(owl_layer_surface *ls, int *x, int *y) {
+	*x = 0;
+	*y = 0;
+	if (!ls) return;
+
+	owl_display *display = ls->display;
+	owl_output *output = ls->output;
+	if (!output && display && display->output_count > 0) output = display->outputs[0];
+	if (!output) return;
+
+	int surf_w = ls->configured_width;
+	int surf_h = ls->configured_height;
+
+	uint32_t both_horiz = OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT;
+	uint32_t both_vert = OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM;
+
+	if ((ls->anchor & both_horiz) == both_horiz) {
+		*x = (output->width - surf_w) / 2;
+	} else if (ls->anchor & OWL_ANCHOR_LEFT) {
+		*x = ls->margin_left;
+	} else if (ls->anchor & OWL_ANCHOR_RIGHT) {
+		*x = output->width - surf_w - ls->margin_right;
+	} else {
+		*x = (output->width - surf_w) / 2;
+	}
+
+	if ((ls->anchor & both_vert) == both_vert) {
+		*y = (output->height - surf_h) / 2;
+	} else if (ls->anchor & OWL_ANCHOR_TOP) {
+		*y = ls->margin_top;
+	} else if (ls->anchor & OWL_ANCHOR_BOTTOM) {
+		*y = output->height - surf_h - ls->margin_bottom;
+	} else {
+		*y = (output->height - surf_h) / 2;
+	}
+
+	*x += output->x;
+	*y += output->y;
+}
+
 void owl_window_move(owl_window *window, int new_x, int new_y) {
 	if (!window) return;
 	window->x = new_x;
@@ -1564,6 +1604,8 @@ static void popup_parent_origin(owl_popup *popup, int *x, int *y) {
 	} else if (popup->parent_window) {
 		*x = popup->parent_window->x;
 		*y = popup->parent_window->y;
+	} else if (popup->parent_layer) {
+		owl_layer_surface_get_origin(popup->parent_layer, x, y);
 	} else {
 		*x = 0;
 		*y = 0;
