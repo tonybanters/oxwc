@@ -2415,6 +2415,7 @@ static owl_output *create_output(
 	output->name = strdup(name_buffer);
 
 	if (!output->gbm_surface) {
+		free(output->name);
 		free(output);
 		return NULL;
 	}
@@ -2424,6 +2425,7 @@ static owl_output *create_output(
 
 	if (output->egl_surface == EGL_NO_SURFACE) {
 		gbm_surface_destroy(output->gbm_surface);
+		free(output->name);
 		free(output);
 		return NULL;
 	}
@@ -2434,6 +2436,7 @@ static owl_output *create_output(
 	if (!output->wl_output_global) {
 		eglDestroySurface(display->egl_display, output->egl_surface);
 		gbm_surface_destroy(output->gbm_surface);
+		free(output->name);
 		free(output);
 		return NULL;
 	}
