@@ -7,6 +7,12 @@
 #include <xkbcommon/xkbcommon.h>
 #include "config.h"
 
+typedef enum {
+	DWC_CURSOR_PASSTHROUGH,
+	DWC_CURSOR_MOVE,
+	DWC_CURSOR_RESIZE,
+} dwc_cursor_mode;
+
 typedef struct {
 	int x, y, w, h;
 } rect;
@@ -59,8 +65,13 @@ struct dwc_server {
 	dwc_output_state output_states[DWC_MAX_OUTPUTS];
 	int output_count;
 	owl_output *active_output;
+
+	dwc_cursor_mode cursor_mode;
 	dwc_toplevel *grabbed;
 	dwc_toplevel *hovered;
+	double grab_x, grab_y;
+	int grab_width, grab_height;
+	int grab_pos_x, grab_pos_y;
 	uint32_t resize_edges;
 
 	int ipc_fd;

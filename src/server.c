@@ -595,6 +595,24 @@ static void on_window_destroy(owl_display *display, owl_window *window, void *da
 	}
 }
 
+static void on_window_request_move(owl_display *display, owl_window *window, void *data) {
+	dwc_server *server = data;
+	dwc_toplevel *toplevel = window->user_data;
+	if (!toplevel || toplevel->is_fullscreen) return;
+
+	float_in_place(server, toplevel);
+	begin_interactive(toplevel, DWC_CURSOR_MOVE, 0);
+}
+
+static void on_window_request_resize(owl_display *display, owl_window *window, void *data) {
+	dwc_server *server = data;
+	dwc_toplevel *toplevel = window->user_data;
+	if (!toplevel || toplevel->is_fullscreen) return;
+
+	float_in_place(server, toplevel);
+	begin_interactive(toplevel, DWC_CURSOR_RESIZE, window->resize_edges);
+}
+
 static bool handle_test_keys(
         dwc_server *server,
         uint32_t keysym,
@@ -656,6 +674,34 @@ static bool on_key_press(owl_display *display, owl_input *input, void *data) {
 	return handle_test_keys(server, input->keysym, input->keysym_base, input->modifiers);
 }
 
+/**
+ * drives drags and focus follows mouse. focus only changes when the pointer
+ * crosses into another window, never during a scroll animation or a warp
+ */
+static bool on_pointer_motion(owl_display *display, owl_input *input, void *data) {
+	dwc_server *server = data;
+	int x = input->pointer_x;
+	int y = input->pointer_y;
+
+	if (server->cursor_mode == DWC_CURSOR_MOVE) {
+		process_cursor_move(server, x, y);
+		return true;
+	} else if (server->cursor_mode == DWC_CURSOR_RESIZE) {
+		process_cursor_resize(server, x, y);
+		return true;
+	}
+
+	dwc_toplevel *toplevel = toplevel_at(server, x, y);
+	if (toplevel) {
+		dwc_output_state *state = get_output_state(server, toplevel->output);
+	}
+	server->hovered = toplevel;
+	if (get_focused(server) == toplevel && server->active_output == toplevel->output) return false;
+	toplevel_focus(toplevel);
+	arrange(server);
+	return false;
+}
+
 static bool on_button_press(owl_display *display, owl_input *input, void *data) {
 	dwc_server *server = data;
 	int x = input->pointer_x;
@@ -678,6 +724,19 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	}
 
 	float_in_place(server, toplevel);
+
+	if (input->button == BTN_LEFT) {
+		begin_interactive(toplevel, DWC_CURSOR_MOVE, 0);
+	} else {
+		begin_interactive(toplevel, DWC_CURSOR_RESIZE, OWL_EDGE_BOTTOM | OWL_EDGE_RIGHT);
+	}
+	return true;
+}
+
+static bool on_button_release(owl_display *display, owl_input *input, void *data) {
+	dwc_server *server = data;
+	if (server->cursor_mode == DWC_CURSOR_PASSTHROUGH) return false;
+	reset_cursor_mode(server);
 	return true;
 }
 
@@ -739,14 +798,20 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_FULLSCREEN, on_window_fullscreen, server);
+	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_MOVE, on_window_request_move, server);
+	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_RESIZE, on_window_request_resize, server);
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
+	owl_set_input_callback(server->display, OWL_INPUT_EVENT_POINTER_MOTION, on_pointer_motion, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
+	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_RELEASE, on_button_release, server);
 
 	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_MAP, on_layer_surface_map, server);
 	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_UNMAP, on_layer_surface_unmap, server);
 
 	owl_set_render_callback(server->display, on_render_window, server);
+
+	server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
 
 	int output_count = 0;
 	owl_output **outputs = owl_display_get_outputs(server->display, &output_count);
@@ -945,4 +1010,96 @@ bool server_dispatch(
 		return false;
 	}
 	return true;
+}
+
+void begin_interactive(dwc_toplevel *toplevel, dwc_cursor_mode mode, uint32_t edges) {
+	dwc_server *server = toplevel->server;
+
+	if (edges == 0 && mode == DWC_CURSOR_RESIZE) {
+		edges = OWL_EDGE_BOTTOM | OWL_EDGE_RIGHT;
+	}
+
+	server->grabbed = toplevel;
+	server->cursor_mode = mode;
+	server->resize_edges = edges;
+
+	int px, py;
+	owl_display_get_pointer(server->display, &px, &py);
+	server->grab_x = px;
+	server->grab_y = py;
+	server->grab_pos_x = toplevel->float_x;
+	server->grab_pos_y = toplevel->float_y;
+	server->grab_width = toplevel->float_w;
+	server->grab_height = toplevel->float_h;
+}
+
+void reset_cursor_mode(dwc_server *server) {
+	dwc_toplevel *toplevel = server->grabbed;
+	server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
+	server->grabbed = NULL;
+	if (!toplevel) return;
+
+	int px, py;
+	owl_display_get_pointer(server->display, &px, &py);
+	arrange(server);
+}
+
+void process_cursor_move(dwc_server *server, int x, int y) {
+	dwc_toplevel *toplevel = server->grabbed;
+	if (!toplevel) {
+		return;
+	}
+
+	toplevel->float_x = server->grab_pos_x + (x - (int)server->grab_x);
+	toplevel->float_y = server->grab_pos_y + (y - (int)server->grab_y);
+
+	owl_window_move(toplevel->window, toplevel->float_x, toplevel->float_y);
+	owl_display_request_frame(server->display);
+}
+
+void process_cursor_resize(dwc_server *server, int x, int y) {
+	dwc_toplevel *toplevel = server->grabbed;
+	if (!toplevel) {
+		return;
+	}
+
+	int dx = x - (int)server->grab_x;
+	int dy = y - (int)server->grab_y;
+	uint32_t edges = server->resize_edges;
+
+	int new_x = server->grab_pos_x;
+	int new_y = server->grab_pos_y;
+	int new_w = server->grab_width;
+	int new_h = server->grab_height;
+
+	if (edges & OWL_EDGE_LEFT) {
+		new_x += dx;
+		new_w -= dx;
+	} else if (edges & OWL_EDGE_RIGHT) {
+		new_w += dx;
+	}
+	if (edges & OWL_EDGE_TOP) {
+		new_y += dy;
+		new_h -= dy;
+	} else if (edges & OWL_EDGE_BOTTOM) {
+		new_h += dy;
+	}
+
+	if (new_w < DWC_MIN_FLOAT_SIZE) {
+		if (edges & OWL_EDGE_LEFT) new_x -= DWC_MIN_FLOAT_SIZE - new_w;
+		new_w = DWC_MIN_FLOAT_SIZE;
+	}
+	if (new_h < DWC_MIN_FLOAT_SIZE) {
+		if (edges & OWL_EDGE_TOP) new_y -= DWC_MIN_FLOAT_SIZE - new_h;
+		new_h = DWC_MIN_FLOAT_SIZE;
+	}
+
+	toplevel->float_x = new_x;
+	toplevel->float_y = new_y;
+	toplevel->float_w = new_w;
+	toplevel->float_h = new_h;
+
+	owl_window_move(toplevel->window, new_x, new_y);
+	owl_window_resize(toplevel->window, new_w, new_h);
+	owl_display_request_frame(server->display);
 }

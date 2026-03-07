@@ -20,6 +20,11 @@ dwc_toplevel *toplevel_at(dwc_server *server, int x, int y);
 
 void arrange(dwc_server *server);
 
+void begin_interactive(dwc_toplevel *toplevel, dwc_cursor_mode mode, uint32_t edges);
+void reset_cursor_mode(dwc_server *server);
+void process_cursor_move(dwc_server *server, int x, int y);
+void process_cursor_resize(dwc_server *server, int x, int y);
+
 extern dwc_server *g_server;
 
 #endif
