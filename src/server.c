@@ -112,6 +112,13 @@ static bool is_focusable_on(dwc_toplevel *toplevel, owl_output *output) {
 }
 
 /**
+ * true if a layer surface is anchored along a whole edge (like a bar)
+ */
+static bool anchored_to(uint32_t anchor, uint32_t edge) {
+	return (anchor & edge) == edge;
+}
+
+/**
  * returns area minus panels/bars/docks/gaps/borders ('usable area')
  */
 static rect get_usable_area(dwc_server *server, owl_output *output) {
@@ -137,6 +144,18 @@ static rect get_usable_area(dwc_server *server, owl_output *output) {
 		int margin_right = layer_surface->margin_right;
 		int margin_bottom = layer_surface->margin_bottom;
 		int margin_left = layer_surface->margin_left;
+
+		if (anchored_to(anchor, OWL_ANCHOR_TOP_EDGE)) {
+			area.y += exclusive_zone + margin_top + margin_bottom;
+			area.h -= exclusive_zone + margin_top + margin_bottom;
+		} else if (anchored_to(anchor, OWL_ANCHOR_BOTTOM_EDGE)) {
+			area.h -= exclusive_zone + margin_top + margin_bottom;
+		} else if (anchored_to(anchor, OWL_ANCHOR_LEFT_EDGE)) {
+			area.x += exclusive_zone + margin_left + margin_right;
+			area.w -= exclusive_zone + margin_left + margin_right;
+		} else if (anchored_to(anchor, OWL_ANCHOR_RIGHT_EDGE)) {
+			area.w -= exclusive_zone + margin_left + margin_right;
+		}
 	}
 
 	return area;
@@ -601,6 +620,21 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	return true;
 }
 
+static void on_layer_surface_map(owl_display *display, owl_layer_surface *surface, void *data) {
+	dwc_server *server = data;
+	arrange(server);
+}
+
+static void on_layer_surface_unmap(owl_display *display, owl_layer_surface *surface, void *data) {
+	dwc_server *server = data;
+	arrange(server);
+
+	dwc_toplevel *focused = get_focused(server);
+	if (focused) {
+		owl_window_focus(focused->window);
+	}
+}
+
 static void on_render_window(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = window->user_data;
@@ -647,6 +681,9 @@ bool server_init(dwc_server *server, const char *config_path) {
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
+
+	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_MAP, on_layer_surface_map, server);
+	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_UNMAP, on_layer_surface_unmap, server);
 
 	owl_set_render_callback(server->display, on_render_window, server);
 
