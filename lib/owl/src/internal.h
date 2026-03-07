@@ -9,9 +9,9 @@
 #include <stdint.h>
 
 #define OWL_MAX_OUTPUTS 8
-#define OWL_MAX_WINDOWS 64
+#define OWL_MAX_WINDOWS 256
 #define OWL_MAX_CALLBACKS 16
-#define OWL_MAX_LAYER_SURFACES 16
+#define OWL_MAX_LAYER_SURFACES 64
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
