@@ -194,6 +194,7 @@ static void arrange_tile(
 	int top = area.y + gap_outer;
 	int width = area.w - 2 * gap_outer;
 	int height = area.h - 2 * gap_outer;
+	if (width <= 0 || height <= 0) return;
 
 	int master_x = left;
 	int master_width = width;
