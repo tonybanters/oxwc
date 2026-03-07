@@ -723,6 +723,8 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 		return false;
 	}
 
+	if (input->button != BTN_LEFT && input->button != BTN_RIGHT) return false;
+
 	float_in_place(server, toplevel);
 
 	if (input->button == BTN_LEFT) {
