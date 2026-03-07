@@ -26,6 +26,7 @@
 #include "xdg-shell-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 #include "xdg-output-unstable-v1-protocol.h"
+#include "xdg-decoration-unstable-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -2891,6 +2892,86 @@ owl_output **owl_display_get_outputs(owl_display *display, int *count) {
 	return display->outputs;
 }
 
+static struct wl_global *decoration_global = NULL;
+
+static void decoration_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void decoration_set_mode(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t mode
+    ) {
+	zxdg_toplevel_decoration_v1_send_configure(resource, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static void decoration_unset_mode(struct wl_client *client, struct wl_resource *resource) {
+	zxdg_toplevel_decoration_v1_send_configure(resource, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static const struct zxdg_toplevel_decoration_v1_interface decoration_impl = {
+	.destroy = decoration_destroy,
+	.set_mode = decoration_set_mode,
+	.unset_mode = decoration_unset_mode,
+};
+
+static void deco_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void deco_manager_get_toplevel_decoration(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *toplevel
+    ) {
+	struct wl_resource *deco = wl_resource_create(client, &zxdg_toplevel_decoration_v1_interface, 1, id);
+	if (!deco) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(deco, &decoration_impl, NULL, NULL);
+	zxdg_toplevel_decoration_v1_send_configure(deco, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static const struct zxdg_decoration_manager_v1_interface deco_manager_impl = {
+	.destroy = deco_manager_destroy,
+	.get_toplevel_decoration = deco_manager_get_toplevel_decoration,
+};
+
+static void deco_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	struct wl_resource *resource = wl_resource_create(client, &zxdg_decoration_manager_v1_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &deco_manager_impl, NULL, NULL);
+}
+
+void owl_decoration_init(owl_display *display) {
+	decoration_global = wl_global_create(display->wayland_display,
+		&zxdg_decoration_manager_v1_interface, 1, display, deco_manager_bind);
+
+	if (!decoration_global) {
+		fprintf(stderr, "owl: failed to create xdg-decoration global\n");
+		return;
+	}
+}
+
+void owl_decoration_cleanup(owl_display *display) {
+	if (decoration_global) {
+		wl_global_destroy(decoration_global);
+		decoration_global = NULL;
+	}
+}
+
 static void client_destroyed(struct wl_listener *listener, void *data) {
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -3128,6 +3209,7 @@ owl_display *owl_display_create(void) {
 	owl_seat_init(display);
 	owl_surface_init(display);
 	owl_xdg_shell_init(display);
+	owl_decoration_init(display);
 	owl_layer_shell_init(display);
 	owl_render_init(display);
 
@@ -3149,6 +3231,7 @@ void owl_display_destroy(owl_display *display) {
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
 	owl_layer_shell_cleanup(display);
+	owl_decoration_cleanup(display);
 	owl_xdg_shell_cleanup(display);
 	owl_surface_cleanup(display);
 	owl_seat_cleanup(display);

@@ -380,6 +380,9 @@ void owl_render_surface_tree(
         int y
     );
 
+void owl_decoration_init(owl_display *display);
+void owl_decoration_cleanup(owl_display *display);
+
 void owl_selection_init(owl_display *display);
 void owl_selection_send_offer(owl_display *display, struct wl_client *client);
 void owl_selection_set(owl_display *display, owl_data_source *source);

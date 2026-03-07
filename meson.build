@@ -35,6 +35,7 @@ server_protocols = [
   'xdg-shell',
   'wlr-layer-shell-unstable-v1',
   'xdg-output-unstable-v1',
+  'xdg-decoration-unstable-v1',
 ]
 
 server_proto_src = []
