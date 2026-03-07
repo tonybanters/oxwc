@@ -1393,6 +1393,40 @@ static void xdg_toplevel_set_app_id(
 	debug("APPID window=%p app_id=\"%s\"\n", (void *)window, app_id ? app_id : "");
 }
 
+static void xdg_toplevel_show_window_menu(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *seat,
+        uint32_t serial,
+        int32_t x,
+        int32_t y
+    ) {
+}
+
+static void xdg_toplevel_move(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *seat,
+        uint32_t serial
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_REQUEST_MOVE, window);
+}
+
+static void xdg_toplevel_resize(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *seat,
+        uint32_t serial,
+        uint32_t edges
+    ) {
+	owl_window *window = wl_resource_get_user_data(resource);
+	if (!window) return;
+	window->resize_edges = edges;
+	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_REQUEST_RESIZE, window);
+}
+
 static void xdg_toplevel_set_max_size(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -1443,6 +1477,9 @@ static const struct xdg_toplevel_interface toplevel_interface = {
 	.set_parent = xdg_toplevel_set_parent,
 	.set_title = xdg_toplevel_set_title,
 	.set_app_id = xdg_toplevel_set_app_id,
+	.show_window_menu = xdg_toplevel_show_window_menu,
+	.move = xdg_toplevel_move,
+	.resize = xdg_toplevel_resize,
 	.set_max_size = xdg_toplevel_set_max_size,
 	.set_min_size = xdg_toplevel_set_min_size,
 	.set_maximized = xdg_toplevel_set_maximized,

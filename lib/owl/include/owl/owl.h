@@ -51,6 +51,13 @@ typedef enum {
 } owl_modifier;
 
 typedef enum {
+	OWL_EDGE_TOP = 1,
+	OWL_EDGE_BOTTOM = 2,
+	OWL_EDGE_LEFT = 4,
+	OWL_EDGE_RIGHT = 8,
+} owl_edge;
+
+typedef enum {
 	OWL_WINDOW_EVENT_CREATE,
 	OWL_WINDOW_EVENT_DESTROY,
 	OWL_WINDOW_EVENT_MAP,
