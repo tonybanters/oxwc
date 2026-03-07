@@ -25,6 +25,7 @@
 
 #include "xdg-shell-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
+#include "xdg-output-unstable-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -2510,6 +2511,8 @@ void owl_display_request_frame(owl_display *display) {
 	}
 }
 
+static struct wl_global *xdg_output_manager_global = NULL;
+
 static void wl_output_release(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
@@ -2537,6 +2540,59 @@ static void wl_output_bind(
 		wl_output_send_name(resource, output->name);
 		wl_output_send_description(resource, output->name);
 	}
+}
+
+static void xdg_output_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zxdg_output_v1_interface xdg_output_impl = {
+	.destroy = xdg_output_destroy,
+};
+
+static void xdg_output_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void xdg_output_manager_get_xdg_output(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *output_resource
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	uint32_t version = wl_resource_get_version(resource);
+	struct wl_resource *xdg_output = wl_resource_create(client, &zxdg_output_v1_interface, version, id);
+	if (!xdg_output) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+	if (version >= 3 && wl_resource_get_version(output_resource) >= 2) {
+		wl_output_send_done(output_resource);
+	}
+}
+
+static const struct zxdg_output_manager_v1_interface xdg_output_manager_impl = {
+	.destroy = xdg_output_manager_destroy,
+	.get_xdg_output = xdg_output_manager_get_xdg_output,
+};
+
+static void xdg_output_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 3 ? version : 3;
+
+	struct wl_resource *resource = wl_resource_create(client, &zxdg_output_manager_v1_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &xdg_output_manager_impl, display, NULL);
 }
 
 static owl_output *create_output(
@@ -2783,6 +2839,8 @@ static int handle_drm_hotplug(int fd, uint32_t mask, void *data) {
 }
 
 void owl_output_init(owl_display *display) {
+	xdg_output_manager_global = wl_global_create(display->wayland_display,
+		&zxdg_output_manager_v1_interface, 3, display, xdg_output_manager_bind);
 
 	scan_connectors(display);
 
@@ -2817,6 +2875,11 @@ void owl_output_cleanup(owl_display *display) {
 		display->outputs[i] = NULL;
 	}
 	display->output_count = 0;
+
+	if (xdg_output_manager_global) {
+		wl_global_destroy(xdg_output_manager_global);
+		xdg_output_manager_global = NULL;
+	}
 }
 
 owl_output **owl_display_get_outputs(owl_display *display, int *count) {
