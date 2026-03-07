@@ -396,6 +396,10 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 		surface->parent = NULL;
 	}
 	owl_surface *child, *child_tmp;
+	wl_list_for_each_safe(child, child_tmp, &surface->children, child_link) {
+		wl_list_remove(&child->child_link);
+		child->parent = NULL;
+	}
 
 	owl_window *window = find_window_for_surface(display, surface);
 	if (window) {
