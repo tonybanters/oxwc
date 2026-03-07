@@ -46,6 +46,18 @@ typedef enum {
 	ACTION_COUNT,
 } dwc_action;
 
+typedef enum {
+	DWC_FLOAT_CENTER,
+	DWC_FLOAT_TOP_LEFT,
+	DWC_FLOAT_TOP_RIGHT,
+	DWC_FLOAT_BOTTOM_LEFT,
+	DWC_FLOAT_BOTTOM_RIGHT,
+	DWC_FLOAT_TOP_CENTER,
+	DWC_FLOAT_BOTTOM_CENTER,
+	DWC_FLOAT_CENTER_LEFT,
+	DWC_FLOAT_CENTER_RIGHT,
+} dwc_float_position;
+
 typedef struct {
 	int gap_inner;
 	int gap_outer;
@@ -67,6 +79,7 @@ typedef struct {
 	bool warp_cursor_on_send;
 	float master_factor;
 	int num_master;
+	dwc_float_position floating_position;
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;

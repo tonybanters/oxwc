@@ -11,6 +11,7 @@
 #include <math.h>
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
+#define DWC_MIN_FLOAT_SIZE 20
 
 /**
  * signalfd needs SIGTERM/SIGINT/SIGCHLD blocked and the blocked mask survives
@@ -25,6 +26,7 @@ static void reset_child_signals(void) {
 
 void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll);
 void arrange_all(dwc_server *server);
+static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating);
 
 static dwc_output_state *get_output_state(dwc_server *server, owl_output *output) {
 	for (int i = 0; i < server->output_count; i++) {
@@ -499,6 +501,62 @@ static void inc_num_master(dwc_server *server, int delta) {
 	arrange(server);
 }
 
+static void place_floating(dwc_server *server, dwc_toplevel *t, rect area) {
+	int w = t->float_w;
+	int h = t->float_h;
+	int x = area.x + (area.w - w) / 2;
+	int y = area.y + (area.h - h) / 2;
+	switch (server->config.floating_position) {
+	case DWC_FLOAT_TOP_LEFT: x = area.x; y = area.y; break;
+	case DWC_FLOAT_TOP_RIGHT: x = area.x + area.w - w; y = area.y; break;
+	case DWC_FLOAT_BOTTOM_LEFT: x = area.x; y = area.y + area.h - h; break;
+	case DWC_FLOAT_BOTTOM_RIGHT: x = area.x + area.w - w; y = area.y + area.h - h; break;
+	case DWC_FLOAT_TOP_CENTER: y = area.y; break;
+	case DWC_FLOAT_BOTTOM_CENTER: y = area.y + area.h - h; break;
+	case DWC_FLOAT_CENTER_LEFT: x = area.x; break;
+	case DWC_FLOAT_CENTER_RIGHT: x = area.x + area.w - w; break;
+	case DWC_FLOAT_CENTER: break;
+	}
+	t->float_x = x;
+	t->float_y = y;
+}
+
+/**
+ * a window that starts floating keeps its size (clamped to the usable area)
+ * and is placed per floating_position
+ */
+static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating) {
+	if (!t || t->is_floating == floating) return;
+	t->is_floating = floating;
+	if (!floating) return;
+
+	rect area = get_usable_area(server, t->output);
+	int w = t->window->width > 0 ? t->window->width : area.w / 2;
+	int h = t->window->height > 0 ? t->window->height : area.h / 2;
+	if (area.w > 0 && w > area.w) w = area.w;
+	if (area.h > 0 && h > area.h) h = area.h;
+	t->float_w = w;
+	t->float_h = h;
+	place_floating(server, t, area);
+}
+
+static void float_in_place(dwc_server *server, dwc_toplevel *t) {
+	if (t->is_floating) return;
+	set_floating(server, t, true);
+	t->float_x = t->window->x;
+	t->float_y = t->window->y;
+	t->float_w = t->window->width;
+	t->float_h = t->window->height;
+	arrange(server);
+}
+
+static void togglefloating(dwc_server *server) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t || t->is_fullscreen) return;
+	set_floating(server, t, !t->is_floating);
+	arrange(server);
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
@@ -618,6 +676,8 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	if (!server->config.modkey || mods != server->config.modkey || toplevel->is_fullscreen) {
 		return false;
 	}
+
+	float_in_place(server, toplevel);
 	return true;
 }
 
@@ -848,6 +908,9 @@ bool server_dispatch(
 		break;
 	case ACTION_FOCUS_PREV:
 		focus_prev(server);
+		break;
+	case ACTION_TOGGLE_FLOATING:
+		togglefloating(server);
 		break;
 	case ACTION_VIEW_TAG:
 		view_tag(server, int_arg);

@@ -39,6 +39,7 @@ static void config_set_defaults(dwc_config *config) {
 	}
 	config->master_factor = 0.55f;
 	config->num_master = 1;
+	config->floating_position = DWC_FLOAT_CENTER;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
 	config->warp_cursor = true;
