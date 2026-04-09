@@ -896,6 +896,10 @@ void toplevel_destroy(dwc_toplevel *toplevel) {
 			server->output_states[i].gesture_start_focused = NULL;
 		}
 	}
+	if (server->grabbed == toplevel) {
+		server->grabbed = NULL;
+		server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
+	}
 	if (server->hovered == toplevel) server->hovered = NULL;
 
 	list_unlink(server, toplevel);
