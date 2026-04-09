@@ -11,7 +11,7 @@
 #include <math.h>
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
-#define DWC_MIN_FLOAT_SIZE 20
+#define DWC_MIN_FLOAT_SIZE 50
 
 /**
  * signalfd needs SIGTERM/SIGINT/SIGCHLD blocked and the blocked mask survives
