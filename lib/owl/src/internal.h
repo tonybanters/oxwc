@@ -55,6 +55,15 @@ typedef struct owl_surface_state {
 	bool has_damage;
 } owl_surface_state;
 
+typedef struct owl_region_op {
+	int32_t x;
+	int32_t y;
+	int32_t width;
+	int32_t height;
+	bool subtract;
+	struct wl_list link;
+} owl_region_op;
+
 typedef struct owl_surface {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -395,6 +404,7 @@ owl_surface *owl_surface_tree_at(
         double *local_x,
         double *local_y
     );
+bool owl_surface_accepts_input(owl_surface *surface, double x, double y);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_session_init(owl_display *display);

@@ -384,6 +384,32 @@ typedef struct owl_region {
 	struct wl_list ops;
 } owl_region;
 
+static void region_ops_clear(struct wl_list *ops) {
+	owl_region_op *op, *tmp;
+	wl_list_for_each_safe(op, tmp, ops, link) {
+		wl_list_remove(&op->link);
+		free(op);
+	}
+}
+
+static void region_ops_append(
+        struct wl_list *ops,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height,
+        bool subtract
+    ) {
+	owl_region_op *op = calloc(1, sizeof(owl_region_op));
+	if (!op) return;
+	op->x = x;
+	op->y = y;
+	op->width = width;
+	op->height = height;
+	op->subtract = subtract;
+	wl_list_insert(ops->prev, &op->link);
+}
+
 static void surface_destroy_handler(struct wl_resource *resource) {
 	owl_surface *surface = wl_resource_get_user_data(resource);
 	if (!surface) return;
@@ -424,6 +450,8 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 
 	wl_list_remove(&surface->link);
 	display->surface_count--;
+
+	region_ops_clear(&surface->input_region);
 	surface_state_cleanup(&surface->pending);
 	surface_state_cleanup(&surface->current);
 	free(surface);
@@ -515,12 +543,55 @@ static void surface_set_opaque_region(
     ) {
 }
 
+static void surface_set_input_region(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *region_resource
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+
+	region_ops_clear(&surface->input_region);
+
+	if (!region_resource) {
+		surface->input_region_set = false;
+		return;
+	}
+
+	surface->input_region_set = true;
+	owl_region *region = wl_resource_get_user_data(region_resource);
+	if (!region) return;
+
+	owl_region_op *op;
+	wl_list_for_each(op, &region->ops, link) {
+		region_ops_append(&surface->input_region, op->x, op->y,
+		                  op->width, op->height, op->subtract);
+	}
+}
+
 static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface) {
 	owl_window *window;
 	wl_list_for_each(window, &display->windows, link) {
 		if (window->surface == surface) return window;
 	}
 	return NULL;
+}
+
+/**
+ * no input region means input everywhere. ops apply in order so later rects win
+ */
+bool owl_surface_accepts_input(owl_surface *surface, double x, double y) {
+	if (!surface->input_region_set) return true;
+
+	bool inside = false;
+	owl_region_op *op;
+	wl_list_for_each(op, &surface->input_region, link) {
+		if (x >= op->x && y >= op->y &&
+		    x < op->x + op->width && y < op->y + op->height) {
+			inside = !op->subtract;
+		}
+	}
+	return inside;
 }
 
 owl_surface *owl_surface_tree_at(
@@ -539,6 +610,13 @@ owl_surface *owl_surface_tree_at(
 
 	int width = 0;
 	int height = 0;
+	if (surface->has_content &&
+	    x >= 0 && y >= 0 && x < width && y < height &&
+	    owl_surface_accepts_input(surface, x, y)) {
+		*local_x = x;
+		*local_y = y;
+		return surface;
+	}
 	return NULL;
 }
 
@@ -668,6 +746,7 @@ static const struct wl_surface_interface surface_interface = {
 	.damage = surface_damage,
 	.frame = surface_frame,
 	.set_opaque_region = surface_set_opaque_region,
+	.set_input_region = surface_set_input_region,
 	.commit = surface_commit,
 	.set_buffer_transform = surface_set_buffer_transform,
 	.damage_buffer = surface_damage_buffer,
@@ -709,6 +788,7 @@ static void compositor_create_surface(
 static void region_destroy_handler(struct wl_resource *resource) {
 	owl_region *region = wl_resource_get_user_data(resource);
 	if (!region) return;
+	region_ops_clear(&region->ops);
 	free(region);
 }
 
@@ -726,6 +806,7 @@ static void region_add(
     ) {
 	owl_region *region = wl_resource_get_user_data(resource);
 	if (!region) return;
+	region_ops_append(&region->ops, x, y, width, height, false);
 }
 
 static void region_subtract(
@@ -738,11 +819,13 @@ static void region_subtract(
     ) {
 	owl_region *region = wl_resource_get_user_data(resource);
 	if (!region) return;
+	region_ops_append(&region->ops, x, y, width, height, true);
 }
 
 static const struct wl_region_interface region_interface = {
 	.destroy = region_destroy,
 	.add = region_add,
+	.subtract = region_subtract,
 };
 
 static void compositor_create_region(
