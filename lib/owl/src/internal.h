@@ -419,6 +419,8 @@ void owl_drag_start(
     uint32_t serial
 );
 void owl_drag_update(owl_display *display, double x, double y);
+void owl_drag_drop(owl_display *display);
+void owl_drag_cancel(owl_display *display);
 owl_surface *owl_surface_tree_at(
         owl_surface *surface,
         double x,

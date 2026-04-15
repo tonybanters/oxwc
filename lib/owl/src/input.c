@@ -415,6 +415,7 @@ static void pointer_button(
     }
 
     if (display->current_drag.active && state == LIBINPUT_BUTTON_STATE_RELEASED) {
+        owl_drag_drop(display);
     } else {
         uint32_t wl_state = state == LIBINPUT_BUTTON_STATE_PRESSED
             ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;

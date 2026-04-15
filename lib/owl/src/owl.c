@@ -1004,6 +1004,10 @@ void owl_data_source_release(owl_data_source *source) {
 		display->clipboard_source = NULL;
 	}
 
+	if (display->current_drag.source == source) {
+		owl_drag_cancel(display);
+	}
+
 	owl_data_offer *offer, *tmp;
 	wl_list_for_each_safe(offer, tmp, &source->offers, link) {
 		offer->source = NULL;
@@ -1036,9 +1040,22 @@ static void data_source_offer(
 	source->mime_types[source->mime_type_count++] = strdup(mime_type);
 }
 
+static void data_source_set_actions(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t dnd_actions
+    ) {
+	owl_data_source *source = wl_resource_get_user_data(resource);
+	if (!source) return;
+
+	source->dnd_actions = dnd_actions;
+	source->actions_set = true;
+}
+
 static const struct wl_data_source_interface data_source_impl = {
 	.offer = data_source_offer,
 	.destroy = data_source_destroy,
+	.set_actions = data_source_set_actions,
 };
 
 static void data_offer_destroy_handler(struct wl_resource *resource) {
@@ -1059,6 +1076,20 @@ static void data_offer_destroy(struct wl_client *client, struct wl_resource *res
 	wl_resource_destroy(resource);
 }
 
+static void data_offer_accept(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial,
+        const char *mime_type
+    ) {
+	owl_data_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer || !offer->source || offer->source->control) return;
+
+	if (mime_type) {
+		wl_data_source_send_target(offer->source->resource, mime_type);
+	}
+}
+
 static void data_offer_receive(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -1070,9 +1101,66 @@ static void data_offer_receive(
 	owl_data_source_send(offer->source, mime_type, fd);
 }
 
+static void data_offer_finish(struct wl_client *client, struct wl_resource *resource) {
+	owl_data_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer || !offer->source || offer->source->control) return;
+
+	if (offer->source->resource) {
+		wl_data_source_send_dnd_finished(offer->source->resource);
+	}
+}
+
+static uint32_t negotiate_dnd_action(
+        uint32_t source_actions,
+        uint32_t offer_actions,
+        uint32_t preferred
+    ) {
+	uint32_t available = source_actions & offer_actions;
+	if (!available) return WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+
+	if (preferred && (available & preferred)) return preferred;
+	if (available & WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY)
+		return WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+	if (available & WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE)
+		return WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
+	if (available & WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK)
+		return WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK;
+	return WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+}
+
+static void data_offer_set_actions(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t dnd_actions,
+        uint32_t preferred_action
+    ) {
+	owl_data_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer) return;
+
+	offer->dnd_actions = dnd_actions;
+	offer->preferred_dnd_action = preferred_action;
+
+	if (offer->source && !offer->source->control && offer->source->actions_set) {
+		uint32_t action = negotiate_dnd_action(offer->source->dnd_actions,
+			dnd_actions, preferred_action);
+		offer->source->current_dnd_action = action;
+
+		if (wl_resource_get_version(resource) >= WL_DATA_OFFER_ACTION_SINCE_VERSION) {
+			wl_data_offer_send_action(resource, action);
+		}
+		if (offer->source->resource &&
+		    wl_resource_get_version(offer->source->resource) >= WL_DATA_SOURCE_ACTION_SINCE_VERSION) {
+			wl_data_source_send_action(offer->source->resource, action);
+		}
+	}
+}
+
 static const struct wl_data_offer_interface data_offer_impl = {
+	.accept = data_offer_accept,
 	.receive = data_offer_receive,
 	.destroy = data_offer_destroy,
+	.finish = data_offer_finish,
+	.set_actions = data_offer_set_actions,
 };
 
 static owl_data_offer *create_data_offer(
@@ -1289,6 +1377,9 @@ void owl_drag_start(
         owl_surface *icon,
         uint32_t serial
     ) {
+	if (display->current_drag.active) {
+		owl_drag_cancel(display);
+	}
 
 	display->current_drag.display = display;
 	display->current_drag.source = source;
@@ -1353,6 +1444,61 @@ void owl_drag_update(owl_display *display, double x, double y) {
 			}
 		}
 	}
+}
+
+void owl_drag_drop(owl_display *display) {
+	if (!display->current_drag.active) return;
+
+	if (display->current_drag.focus && display->current_drag.offer) {
+		struct wl_client *client = wl_resource_get_client(display->current_drag.focus->resource);
+		owl_data_device *dev;
+		wl_list_for_each(dev, &display->data_devices, link) {
+			if (dev->client == client) {
+				wl_data_device_send_drop(dev->resource);
+				break;
+			}
+		}
+
+		if (display->current_drag.source && display->current_drag.source->resource) {
+			wl_data_source_send_dnd_drop_performed(display->current_drag.source->resource);
+		}
+	} else {
+		owl_drag_cancel(display);
+		return;
+	}
+
+	display->current_drag.active = false;
+	display->current_drag.source = NULL;
+	display->current_drag.origin = NULL;
+	display->current_drag.icon = NULL;
+	display->current_drag.focus = NULL;
+	display->current_drag.offer = NULL;
+}
+
+void owl_drag_cancel(owl_display *display) {
+	if (!display->current_drag.active) return;
+
+	if (display->current_drag.focus) {
+		struct wl_client *client = wl_resource_get_client(display->current_drag.focus->resource);
+		owl_data_device *dev;
+		wl_list_for_each(dev, &display->data_devices, link) {
+			if (dev->client == client) {
+				wl_data_device_send_leave(dev->resource);
+				break;
+			}
+		}
+	}
+
+	if (display->current_drag.source && display->current_drag.source->resource) {
+		wl_data_source_send_cancelled(display->current_drag.source->resource);
+	}
+
+	display->current_drag.active = false;
+	display->current_drag.source = NULL;
+	display->current_drag.origin = NULL;
+	display->current_drag.icon = NULL;
+	display->current_drag.focus = NULL;
+	display->current_drag.offer = NULL;
 }
 
 void owl_surface_init(owl_display *display) {
