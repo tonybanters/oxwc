@@ -141,7 +141,7 @@ typedef struct {
 	owl_layer_surface_callback callback;
 	void *data;
 } layer_surface_callback_entry;
-#define OWL_MAX_MIME_TYPES 16
+#define OWL_MAX_MIME_TYPES 32
 
 typedef struct owl_data_source {
 	owl_display *display;
