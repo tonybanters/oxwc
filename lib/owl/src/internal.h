@@ -165,6 +165,18 @@ typedef struct owl_data_offer {
 	struct wl_list link;
 } owl_data_offer;
 
+typedef struct owl_drag {
+	owl_display *display;
+	owl_data_source *source;
+	owl_surface *origin;
+	owl_surface *icon;
+	owl_surface *focus;
+	owl_data_offer *offer;
+	uint32_t serial;
+	double x, y;
+	bool active;
+} owl_drag;
+
 typedef struct owl_data_device {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -296,6 +308,8 @@ struct owl_display {
 	struct wl_global *data_control_manager_global;
 	struct wl_list data_control_devices;
 
+	owl_drag current_drag;
+
 	struct wl_global *dmabuf_global;
 	int dmabuf_format_count;
 	bool dmabuf_import_supported;
@@ -397,6 +411,14 @@ void owl_selection_send_offer(owl_display *display, struct wl_client *client);
 void owl_selection_set(owl_display *display, owl_data_source *source);
 void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd);
 void owl_data_source_release(owl_data_source *source);
+void owl_drag_start(
+    owl_display *display,
+    owl_data_source *source,
+    owl_surface *origin,
+    owl_surface *icon,
+    uint32_t serial
+);
+void owl_drag_update(owl_display *display, double x, double y);
 owl_surface *owl_surface_tree_at(
         owl_surface *surface,
         double x,

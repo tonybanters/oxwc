@@ -448,6 +448,16 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 	if (display->pointer_focus == surface)
 		display->pointer_focus = NULL;
 
+	if (display->current_drag.origin == surface ||
+	    display->current_drag.icon == surface) {
+		display->current_drag.origin = NULL;
+		display->current_drag.icon = NULL;
+		display->current_drag.focus = NULL;
+		display->current_drag.active = false;
+	}
+	if (display->current_drag.focus == surface)
+		display->current_drag.focus = NULL;
+
 	wl_list_remove(&surface->link);
 	display->surface_count--;
 
@@ -1027,6 +1037,7 @@ static void data_source_offer(
 }
 
 static const struct wl_data_source_interface data_source_impl = {
+	.offer = data_source_offer,
 	.destroy = data_source_destroy,
 };
 
@@ -1035,6 +1046,9 @@ static void data_offer_destroy_handler(struct wl_resource *resource) {
 	if (!offer) return;
 
 	owl_display *display = offer->display;
+	if (display->current_drag.offer == offer) {
+		display->current_drag.offer = NULL;
+	}
 	if (offer->source) {
 		wl_list_remove(&offer->link);
 	}
@@ -1104,6 +1118,25 @@ static void data_device_destroy_handler(struct wl_resource *resource) {
 	free(device);
 }
 
+static void data_device_start_drag(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *source_resource,
+        struct wl_resource *origin_resource,
+        struct wl_resource *icon_resource,
+        uint32_t serial
+    ) {
+	owl_data_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+
+	owl_display *display = device->display;
+	owl_data_source *source = source_resource ? wl_resource_get_user_data(source_resource) : NULL;
+	owl_surface *origin = origin_resource ? owl_surface_from_resource(origin_resource) : NULL;
+	owl_surface *icon = icon_resource ? owl_surface_from_resource(icon_resource) : NULL;
+
+	owl_drag_start(display, source, origin, icon, serial);
+}
+
 static void data_device_set_selection(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -1125,6 +1158,7 @@ static void data_device_release(struct wl_client *client, struct wl_resource *re
 }
 
 static const struct wl_data_device_interface data_device_impl = {
+	.start_drag = data_device_start_drag,
 	.set_selection = data_device_set_selection,
 	.release = data_device_release,
 };
@@ -1246,6 +1280,79 @@ void owl_selection_set(owl_display *display, owl_data_source *source) {
 void owl_selection_init(owl_display *display) {
 	wl_list_init(&display->data_devices);
 	display->clipboard_source = NULL;
+}
+
+void owl_drag_start(
+        owl_display *display,
+        owl_data_source *source,
+        owl_surface *origin,
+        owl_surface *icon,
+        uint32_t serial
+    ) {
+
+	display->current_drag.display = display;
+	display->current_drag.source = source;
+	display->current_drag.origin = origin;
+	display->current_drag.icon = icon;
+	display->current_drag.serial = serial;
+	display->current_drag.focus = NULL;
+	display->current_drag.offer = NULL;
+	display->current_drag.x = display->pointer_x;
+	display->current_drag.y = display->pointer_y;
+	display->current_drag.active = true;
+}
+
+void owl_drag_update(owl_display *display, double x, double y) {
+	if (!display->current_drag.active) return;
+
+	display->current_drag.x = x;
+	display->current_drag.y = y;
+
+	owl_surface *target = display->pointer_focus;
+
+	if (target != display->current_drag.focus) {
+		if (display->current_drag.focus && display->current_drag.offer) {
+			owl_data_device *dev;
+			wl_list_for_each(dev, &display->data_devices, link) {
+				if (dev->client == wl_resource_get_client(display->current_drag.focus->resource)) {
+					wl_data_device_send_leave(dev->resource);
+					break;
+				}
+			}
+		}
+
+		display->current_drag.focus = target;
+		display->current_drag.offer = NULL;
+
+		if (target && display->current_drag.source) {
+			struct wl_client *target_client = wl_resource_get_client(target->resource);
+			owl_data_device *dev;
+			wl_list_for_each(dev, &display->data_devices, link) {
+				if (dev->client == target_client) {
+					owl_data_offer *offer = create_data_offer(display, dev->resource,
+						display->current_drag.source);
+					if (offer) {
+						display->current_drag.offer = offer;
+						uint32_t serial = wl_display_next_serial(display->wayland_display);
+						wl_data_device_send_enter(dev->resource, serial,
+							target->resource, wl_fixed_from_double(x), wl_fixed_from_double(y),
+							offer->resource);
+					}
+					break;
+				}
+			}
+		}
+	} else if (target && display->current_drag.offer) {
+		owl_data_device *dev;
+		wl_list_for_each(dev, &display->data_devices, link) {
+			if (dev->client == wl_resource_get_client(target->resource)) {
+				uint32_t time = (uint32_t)(display->current_drag.x);
+				wl_data_device_send_motion(dev->resource, time,
+					wl_fixed_from_double(x), wl_fixed_from_double(y));
+				break;
+			}
+		}
+	}
 }
 
 void owl_surface_init(owl_display *display) {

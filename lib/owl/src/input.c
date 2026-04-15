@@ -328,11 +328,15 @@ static void pointer_moved(owl_display *display) {
 
     owl_invoke_input_callback(display, OWL_INPUT_EVENT_POINTER_MOTION, &input);
 
-    owl_surface *target;
-    double local_x, local_y;
-    if (pointer_target_at(display, display->pointer_x, display->pointer_y,
-                          &target, &local_x, &local_y)) {
-        owl_seat_send_pointer_motion(display, local_x, local_y);
+    if (display->current_drag.active) {
+        owl_drag_update(display, display->pointer_x, display->pointer_y);
+    } else {
+        owl_surface *target;
+        double local_x, local_y;
+        if (pointer_target_at(display, display->pointer_x, display->pointer_y,
+                              &target, &local_x, &local_y)) {
+            owl_seat_send_pointer_motion(display, local_x, local_y);
+        }
     }
 }
 
@@ -410,9 +414,12 @@ static void pointer_button(
         return;
     }
 
-    uint32_t wl_state = state == LIBINPUT_BUTTON_STATE_PRESSED
-        ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
-    owl_seat_send_pointer_button(display, button, wl_state);
+    if (display->current_drag.active && state == LIBINPUT_BUTTON_STATE_RELEASED) {
+    } else {
+        uint32_t wl_state = state == LIBINPUT_BUTTON_STATE_PRESSED
+            ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+        owl_seat_send_pointer_button(display, button, wl_state);
+    }
 }
 
 static void handle_pointer_button(owl_display *display, struct libinput_event_pointer *event) {
