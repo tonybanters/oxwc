@@ -238,6 +238,9 @@ bool owl_display_popup_at(owl_display *display, int x, int y);
 
 owl_workspace *owl_workspace_create(owl_display *display, const char *name);
 void owl_workspace_destroy(owl_workspace *workspace);
+void owl_workspace_set_state(owl_workspace *workspace, uint32_t state);
+void owl_workspace_set_coordinates(owl_workspace *workspace, int32_t x);
+void owl_workspace_commit(owl_display *display);
 
 void owl_set_window_callback(
         owl_display *display,

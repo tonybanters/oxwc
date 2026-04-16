@@ -3555,6 +3555,43 @@ void owl_workspace_destroy(owl_workspace *workspace) {
 	free(workspace);
 }
 
+void owl_workspace_set_state(owl_workspace *workspace, uint32_t state) {
+
+	workspace->state = state;
+
+	workspace_resource *ws_res;
+	wl_list_for_each(ws_res, &workspace->resources, link) {
+		ext_workspace_handle_v1_send_state(ws_res->resource, state);
+	}
+}
+
+void owl_workspace_set_coordinates(owl_workspace *workspace, int32_t x) {
+	if (!workspace) return;
+
+	workspace->coordinate = x;
+
+	workspace_resource *ws_res;
+	wl_list_for_each(ws_res, &workspace->resources, link) {
+		struct wl_array coords;
+		wl_array_init(&coords);
+		int32_t *coord = wl_array_add(&coords, sizeof(int32_t));
+		if (coord) {
+			*coord = x;
+			ext_workspace_handle_v1_send_coordinates(ws_res->resource, &coords);
+		}
+		wl_array_release(&coords);
+	}
+}
+
+void owl_workspace_commit(owl_display *display) {
+	if (!display) return;
+
+	workspace_resource *mgr_res;
+	wl_list_for_each(mgr_res, &display->workspace_manager_resources, link) {
+		ext_workspace_manager_v1_send_done(mgr_res->resource);
+	}
+}
+
 static struct wl_global *decoration_global = NULL;
 
 static void decoration_destroy(struct wl_client *client, struct wl_resource *resource) {
