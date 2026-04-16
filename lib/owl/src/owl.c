@@ -1097,8 +1097,13 @@ static void data_offer_receive(
         int32_t fd
     ) {
 	owl_data_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer || !offer->source || !offer->source->resource) {
+		close(fd);
+		return;
+	}
 
 	owl_data_source_send(offer->source, mime_type, fd);
+	close(fd);
 }
 
 static void data_offer_finish(struct wl_client *client, struct wl_resource *resource) {
