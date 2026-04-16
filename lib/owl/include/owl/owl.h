@@ -93,6 +93,12 @@ typedef enum {
 } owl_layer_surface_event;
 
 typedef enum {
+	OWL_WORKSPACE_STATE_ACTIVE = 1,
+	OWL_WORKSPACE_STATE_URGENT = 2,
+	OWL_WORKSPACE_STATE_HIDDEN = 4,
+} owl_workspace_state;
+
+typedef enum {
 	OWL_RENDER_TARGET_OUTPUT,
 	OWL_RENDER_TARGET_SCREENCAST,
 	OWL_RENDER_TARGET_SCREENSHOT,
@@ -191,6 +197,18 @@ typedef struct owl_layer_surface {
 	bool initial_configure_sent;
 } owl_layer_surface;
 
+typedef struct owl_workspace {
+	char *name;
+	uint32_t state;
+	int32_t coordinate;
+	uint32_t clients;
+
+	owl_display *display;
+	char *id;
+	struct wl_list resources;
+	struct wl_list link;
+} owl_workspace;
+
 typedef void (*owl_window_callback)(owl_display *display, owl_window *window, void *data);
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
@@ -217,6 +235,9 @@ void owl_window_set_fullscreen(owl_window *window, bool fullscreen);
 void owl_window_set_tiled(owl_window *window, bool tiled);
 void owl_window_raise(owl_window *window);
 bool owl_display_popup_at(owl_display *display, int x, int y);
+
+owl_workspace *owl_workspace_create(owl_display *display, const char *name);
+void owl_workspace_destroy(owl_workspace *workspace);
 
 void owl_set_window_callback(
         owl_display *display,

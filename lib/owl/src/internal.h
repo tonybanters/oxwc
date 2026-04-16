@@ -11,6 +11,7 @@
 #define OWL_MAX_OUTPUTS 8
 #define OWL_MAX_WINDOWS 256
 #define OWL_MAX_CALLBACKS 16
+#define OWL_MAX_WORKSPACES 32
 #define OWL_MAX_LAYER_SURFACES 64
 
 typedef enum owl_buffer_type {
@@ -402,6 +403,9 @@ void owl_render_surface_tree(
         int x,
         int y
     );
+
+void owl_workspace_init(owl_display *display);
+void owl_workspace_cleanup(owl_display *display);
 
 void owl_decoration_init(owl_display *display);
 void owl_decoration_cleanup(owl_display *display);

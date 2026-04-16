@@ -66,6 +66,8 @@ struct dwc_server {
 	int output_count;
 	owl_output *active_output;
 
+	owl_workspace *workspaces[DWC_MAX_TAGS];
+
 	dwc_cursor_mode cursor_mode;
 	dwc_toplevel *grabbed;
 	dwc_toplevel *hovered;
