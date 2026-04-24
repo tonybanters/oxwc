@@ -114,6 +114,21 @@ void owl_set_layer_surface_callback(
 	display->layer_surface_callback_count[type]++;
 }
 
+void owl_set_workspace_callback(
+        owl_display *display,
+        owl_workspace_event type,
+        owl_workspace_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type >= 3) return;
+
+	int count = display->workspace_callback_count[type];
+
+	display->workspace_callbacks[type][count].callback = callback;
+	display->workspace_callbacks[type][count].data = data;
+	display->workspace_callback_count[type]++;
+}
+
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
@@ -164,6 +179,22 @@ void owl_invoke_layer_surface_callback(
 		layer_surface_callback_entry *entry = &display->layer_surface_callbacks[type][i];
 		if (entry->callback) {
 			entry->callback(display, surface, entry->data);
+		}
+	}
+}
+
+void owl_invoke_workspace_callback(
+        owl_display *display,
+        owl_workspace_event type,
+        owl_workspace *workspace
+    ) {
+	if (!display || type < 0 || type >= 3) return;
+
+	int count = display->workspace_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		workspace_callback_entry *entry = &display->workspace_callbacks[type][i];
+		if (entry->callback) {
+			entry->callback(display, workspace, entry->data);
 		}
 	}
 }
@@ -3287,10 +3318,16 @@ static void workspace_handle_destroy(struct wl_client *client, struct wl_resourc
 
 static void workspace_handle_activate(struct wl_client *client, struct wl_resource *resource) {
 	workspace_resource *ws_res = wl_resource_get_user_data(resource);
+	if (ws_res && ws_res->workspace && ws_res->workspace->display) {
+		owl_invoke_workspace_callback(ws_res->workspace->display, OWL_WORKSPACE_EVENT_ACTIVATE, ws_res->workspace);
+	}
 }
 
 static void workspace_handle_deactivate(struct wl_client *client, struct wl_resource *resource) {
 	workspace_resource *ws_res = wl_resource_get_user_data(resource);
+	if (ws_res && ws_res->workspace && ws_res->workspace->display) {
+		owl_invoke_workspace_callback(ws_res->workspace->display, OWL_WORKSPACE_EVENT_DEACTIVATE, ws_res->workspace);
+	}
 }
 
 static void workspace_handle_assign(
@@ -3302,6 +3339,9 @@ static void workspace_handle_assign(
 
 static void workspace_handle_remove(struct wl_client *client, struct wl_resource *resource) {
 	workspace_resource *ws_res = wl_resource_get_user_data(resource);
+	if (ws_res && ws_res->workspace && ws_res->workspace->display) {
+		owl_invoke_workspace_callback(ws_res->workspace->display, OWL_WORKSPACE_EVENT_REMOVE, ws_res->workspace);
+	}
 }
 
 static const struct ext_workspace_handle_v1_interface workspace_impl = {

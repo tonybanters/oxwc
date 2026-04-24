@@ -99,6 +99,12 @@ typedef enum {
 } owl_workspace_state;
 
 typedef enum {
+	OWL_WORKSPACE_EVENT_ACTIVATE,
+	OWL_WORKSPACE_EVENT_DEACTIVATE,
+	OWL_WORKSPACE_EVENT_REMOVE,
+} owl_workspace_event;
+
+typedef enum {
 	OWL_RENDER_TARGET_OUTPUT,
 	OWL_RENDER_TARGET_SCREENCAST,
 	OWL_RENDER_TARGET_SCREENSHOT,
@@ -213,6 +219,7 @@ typedef void (*owl_window_callback)(owl_display *display, owl_window *window, vo
 typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void *data);
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
 typedef void (*owl_layer_surface_callback)(owl_display *display, owl_layer_surface *surface, void *data);
+typedef void (*owl_workspace_callback)(owl_display *display, owl_workspace *workspace, void *data);
 typedef void (*owl_render_callback)(owl_display *display, owl_window *window, void *data);
 
 owl_display *owl_display_create(void);
@@ -264,6 +271,12 @@ void owl_set_layer_surface_callback(
         owl_display *display,
         owl_layer_surface_event type,
         owl_layer_surface_callback callback,
+        void *data
+    );
+void owl_set_workspace_callback(
+        owl_display *display,
+        owl_workspace_event type,
+        owl_workspace_callback callback,
         void *data
     );
 

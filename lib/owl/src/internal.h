@@ -142,6 +142,11 @@ typedef struct {
 	owl_layer_surface_callback callback;
 	void *data;
 } layer_surface_callback_entry;
+
+typedef struct {
+	owl_workspace_callback callback;
+	void *data;
+} workspace_callback_entry;
 #define OWL_MAX_MIME_TYPES 32
 
 typedef struct owl_data_source {
@@ -251,6 +256,8 @@ struct owl_display {
 	struct wl_global *workspace_manager_global;
 	struct wl_list workspace_manager_resources;
 	struct wl_list workspace_group_resources;
+
+	workspace_callback_entry workspace_callbacks[3][OWL_MAX_CALLBACKS];
 	int workspace_callback_count[3];
 	int gesture_callback_count[3];
 
@@ -406,6 +413,11 @@ void owl_render_surface_tree(
 
 void owl_workspace_init(owl_display *display);
 void owl_workspace_cleanup(owl_display *display);
+void owl_invoke_workspace_callback(
+        owl_display *display,
+        owl_workspace_event type,
+        owl_workspace *workspace
+    );
 
 void owl_decoration_init(owl_display *display);
 void owl_decoration_cleanup(owl_display *display);
