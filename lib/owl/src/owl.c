@@ -63,6 +63,7 @@ void owl_set_window_callback(
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
 	int count = display->window_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
 
 	display->window_callbacks[type][count].callback = callback;
 	display->window_callbacks[type][count].data = data;
@@ -78,6 +79,7 @@ void owl_set_input_callback(
 	if (!display || type < 0 || type > OWL_INPUT_EVENT_POINTER_MOTION) return;
 
 	int count = display->input_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
 
 	display->input_callbacks[type][count].callback = callback;
 	display->input_callbacks[type][count].data = data;
@@ -93,6 +95,7 @@ void owl_set_output_callback(
 	if (!display || type < 0 || type > OWL_OUTPUT_EVENT_MODE_CHANGE) return;
 
 	int count = display->output_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
 
 	display->output_callbacks[type][count].callback = callback;
 	display->output_callbacks[type][count].data = data;
@@ -108,6 +111,7 @@ void owl_set_layer_surface_callback(
 	if (!display || type < 0 || type > OWL_LAYER_SURFACE_EVENT_UNMAP) return;
 
 	int count = display->layer_surface_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
 
 	display->layer_surface_callbacks[type][count].callback = callback;
 	display->layer_surface_callbacks[type][count].data = data;
@@ -123,6 +127,7 @@ void owl_set_workspace_callback(
 	if (!display || type < 0 || type >= 3) return;
 
 	int count = display->workspace_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
 
 	display->workspace_callbacks[type][count].callback = callback;
 	display->workspace_callbacks[type][count].data = data;
