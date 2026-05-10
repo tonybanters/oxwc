@@ -3601,6 +3601,7 @@ void owl_workspace_destroy(owl_workspace *workspace) {
 }
 
 void owl_workspace_set_state(owl_workspace *workspace, uint32_t state) {
+	if (!workspace || workspace->state == state) return;
 
 	workspace->state = state;
 
