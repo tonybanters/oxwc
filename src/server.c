@@ -27,6 +27,8 @@ static void reset_child_signals(void) {
 void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll);
 void arrange_all(dwc_server *server);
 static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating);
+static void update_workspace_states(dwc_server *server);
+static void update_workspace_clients(dwc_server *server);
 
 static dwc_output_state *get_output_state(dwc_server *server, owl_output *output) {
 	for (int i = 0; i < server->output_count; i++) {
@@ -323,11 +325,38 @@ static void killclient(dwc_server *server) {
 	}
 }
 
+static void update_workspace_states(dwc_server *server) {
+	dwc_output_state *active = get_active_state(server);
+	unsigned int tagset = active ? active->tagset : 0;
+	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		if (server->workspaces[i]) {
+			uint32_t state = (tagset & (1u << i)) ? OWL_WORKSPACE_STATE_ACTIVE : 0;
+			owl_workspace_set_state(server->workspaces[i], state);
+		}
+	}
+	owl_workspace_commit(server->display);
+}
+
+static void update_workspace_clients(dwc_server *server) {
+	uint32_t clients[DWC_MAX_TAGS] = {0};
+
+	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		if (t->output != server->active_output) continue;
+		for (int i = 0; i < DWC_MAX_TAGS; i++) {
+			if (t->tags & (1u << i)) {
+				clients[i]++;
+			}
+		}
+	}
+	owl_workspace_commit(server->display);
+}
+
 static void set_output_tagset(dwc_server *server, dwc_output_state *state, unsigned int tagset) {
 	if (!state) return;
 	tagset &= all_tags_mask(server);
 	if (!tagset || tagset == state->tagset) return;
 	state->tagset = tagset;
+	update_workspace_states(server);
 	arrange(server);
 }
 
@@ -349,6 +378,7 @@ static void move_to_tag(dwc_server *server, int tag_idx) {
 	if (!focused) return;
 	focused->tags = 1u << tag_idx;
 	arrange(server);
+	update_workspace_clients(server);
 	if (!is_visible(focused)) {
 		dwc_output_state *state = get_output_state(server, focused->output);
 		if (state) state->focused = NULL;
@@ -373,6 +403,7 @@ static void toggle_tag(dwc_server *server, int tag_idx) {
 	if (newtags) {
 		focused->tags = newtags;
 		arrange(server);
+		update_workspace_clients(server);
 	}
 }
 
@@ -568,10 +599,12 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 		toplevel_focus(toplevel);
 	}
 	arrange(server);
+	update_workspace_clients(server);
 }
 
 static void on_window_map(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
+	update_workspace_clients(server);
 }
 
 static void on_window_fullscreen(owl_display *display, owl_window *window, void *data) {
@@ -592,6 +625,7 @@ static void on_window_destroy(owl_display *display, owl_window *window, void *da
 	if (toplevel) {
 		toplevel_destroy(toplevel);
 		arrange(server);
+		update_workspace_clients(server);
 	}
 }
 
@@ -742,6 +776,19 @@ static bool on_button_release(owl_display *display, owl_input *input, void *data
 	return true;
 }
 
+static void on_workspace_activate(owl_display *display, owl_workspace *workspace, void *data) {
+	dwc_server *server = data;
+	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		if (server->workspaces[i] == workspace) {
+			view_tag(server, i);
+			return;
+		}
+	}
+}
+
+static void on_workspace_deactivate(owl_display *display, owl_workspace *workspace, void *data) {
+}
+
 static void on_layer_surface_map(owl_display *display, owl_layer_surface *surface, void *data) {
 	dwc_server *server = data;
 	arrange(server);
@@ -786,6 +833,44 @@ static void init_tag_states(dwc_server *server) {
 	server->gaps_enabled = server->config.gaps_enabled;
 }
 
+/**
+ * recreates the ext-workspace list when tags change on reload
+ * windows on removed tags go to the first tag
+ */
+static void sync_workspaces(dwc_server *server) {
+	int n = tag_count(server);
+	bool changed = false;
+	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		owl_workspace *ws = server->workspaces[i];
+		const char *want = i < n ? server->config.tag_names[i] : NULL;
+		if ((ws == NULL) != (want == NULL)) { changed = true; break; }
+		if (ws && want && (!ws->name || strcmp(ws->name, want) != 0)) { changed = true; break; }
+	}
+	if (!changed) return;
+
+	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		if (server->workspaces[i]) {
+			owl_workspace_destroy(server->workspaces[i]);
+			server->workspaces[i] = NULL;
+		}
+	}
+	for (int i = 0; i < n; i++) {
+		server->workspaces[i] = owl_workspace_create(server->display, server->config.tag_names[i]);
+	}
+
+	unsigned int mask = all_tags_mask(server);
+	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		if (!(t->tags & mask)) t->tags = 1;
+	}
+	for (int i = 0; i < server->output_count; i++) {
+		dwc_output_state *state = &server->output_states[i];
+		if (!(state->tagset & mask)) state->tagset = 1;
+	}
+
+	update_workspace_states(server);
+	update_workspace_clients(server);
+}
+
 bool server_init(dwc_server *server, const char *config_path) {
 	memset(server, 0, sizeof(dwc_server));
 	server->ipc_fd = -1;
@@ -808,6 +893,9 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_PRESS, on_button_press, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_BUTTON_RELEASE, on_button_release, server);
 
+	owl_set_workspace_callback(server->display, OWL_WORKSPACE_EVENT_ACTIVATE, on_workspace_activate, server);
+	owl_set_workspace_callback(server->display, OWL_WORKSPACE_EVENT_DEACTIVATE, on_workspace_deactivate, server);
+
 	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_MAP, on_layer_surface_map, server);
 	owl_set_layer_surface_callback(server->display, OWL_LAYER_SURFACE_EVENT_UNMAP, on_layer_surface_unmap, server);
 
@@ -824,6 +912,8 @@ bool server_init(dwc_server *server, const char *config_path) {
 		init_output_tags(server, &server->output_states[i]);
 	}
 	server->active_output = server->output_count > 0 ? outputs[0] : NULL;
+
+	sync_workspaces(server);
 
 	g_server = server;
 
