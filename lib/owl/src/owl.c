@@ -3610,6 +3610,21 @@ void owl_workspace_set_state(owl_workspace *workspace, uint32_t state) {
 	}
 }
 
+void owl_workspace_set_clients(owl_workspace *workspace, uint32_t clients) {
+	if (!workspace) return;
+
+	if (workspace->clients == clients) {
+		return;
+	}
+
+	workspace->clients = clients;
+
+	workspace_resource *ws_res;
+	wl_list_for_each(ws_res, &workspace->resources, link) {
+		ext_workspace_handle_v1_send_clients(ws_res->resource, clients);
+	}
+}
+
 void owl_workspace_set_coordinates(owl_workspace *workspace, int32_t x) {
 	if (!workspace) return;
 

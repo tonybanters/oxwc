@@ -348,6 +348,12 @@ static void update_workspace_clients(dwc_server *server) {
 			}
 		}
 	}
+
+	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		if (server->workspaces[i]) {
+			owl_workspace_set_clients(server->workspaces[i], clients[i]);
+		}
+	}
 	owl_workspace_commit(server->display);
 }
 
