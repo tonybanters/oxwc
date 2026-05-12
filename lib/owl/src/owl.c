@@ -28,10 +28,12 @@
 #include "xdg-output-unstable-v1-protocol.h"
 #include "ext-workspace-v1-protocol.h"
 #include "xdg-decoration-unstable-v1-protocol.h"
+#include "wlr-screencopy-unstable-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
 static owl_window *find_window_for_surface(owl_display *display, owl_surface *surface);
+static owl_output *output_from_wl_output(owl_display *display, struct wl_resource *output_resource);
 
 static void debug(const char *fmt, ...) {
 	if (!debug_log) {
@@ -2843,6 +2845,10 @@ static void layer_shell_get_layer_surface(
 	ls->keyboard_interactivity = OWL_KEYBOARD_INTERACTIVITY_NONE;
 	ls->mapped = false;
 
+	if (output_resource) {
+		ls->output = output_from_wl_output(display, output_resource);
+	}
+
 	uint32_t version = wl_resource_get_version(resource);
 	ls->layer_surface_resource = wl_resource_create(client, &zwlr_layer_surface_v1_interface, version, id);
 	if (!ls->layer_surface_resource) {
@@ -2981,12 +2987,19 @@ static void xdg_output_manager_get_xdg_output(
         struct wl_resource *output_resource
     ) {
 	owl_display *display = wl_resource_get_user_data(resource);
+	owl_output *output = output_from_wl_output(display, output_resource);
+	if (!output) return;
 
 	uint32_t version = wl_resource_get_version(resource);
 	struct wl_resource *xdg_output = wl_resource_create(client, &zxdg_output_v1_interface, version, id);
 	if (!xdg_output) {
 		wl_resource_post_no_memory(resource);
 		return;
+	}
+
+	if (version >= 2) {
+		zxdg_output_v1_send_name(xdg_output, output->name);
+		zxdg_output_v1_send_description(xdg_output, output->name);
 	}
 	if (version >= 3 && wl_resource_get_version(output_resource) >= 2) {
 		wl_output_send_done(output_resource);
@@ -3733,6 +3746,191 @@ void owl_decoration_cleanup(owl_display *display) {
 	}
 }
 
+static void screencopy_frame_destroy_handler(struct wl_resource *resource) {
+	owl_screencopy_frame *frame = wl_resource_get_user_data(resource);
+	if (!frame) return;
+
+	owl_display *display = frame->display;
+	for (int i = 0; i < display->screencopy_frame_count; i++) {
+		if (display->screencopy_frames[i] == frame) {
+			for (int j = i; j < display->screencopy_frame_count - 1; j++) {
+				display->screencopy_frames[j] = display->screencopy_frames[j + 1];
+			}
+			display->screencopy_frame_count--;
+			break;
+		}
+	}
+	free(frame);
+}
+
+static void screencopy_frame_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void screencopy_frame_copy(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *buffer_resource
+    ) {
+	owl_screencopy_frame *frame = wl_resource_get_user_data(resource);
+	if (!frame) return;
+
+	if (frame->state != OWL_SCREENCOPY_FRAME_PENDING) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_ALREADY_USED,
+			"frame already used");
+		return;
+	}
+
+	owl_shm_buffer *buffer = wl_resource_get_user_data(buffer_resource);
+	if (!buffer || !buffer->pool || !buffer->pool->data) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
+			"invalid buffer");
+		return;
+	}
+
+	if (buffer->width != frame->width || buffer->height != frame->height) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
+			"buffer dimensions mismatch: expected %dx%d, got %dx%d",
+			frame->width, frame->height, buffer->width, buffer->height);
+		return;
+	}
+
+	frame->buffer = buffer;
+	frame->state = OWL_SCREENCOPY_FRAME_COPYING;
+	frame->with_damage = false;
+
+	if (frame->output) {
+		owl_render_frame(frame->display, frame->output);
+	}
+}
+
+static const struct zwlr_screencopy_frame_v1_interface screencopy_frame_impl = {
+	.copy = screencopy_frame_copy,
+	.destroy = screencopy_frame_destroy,
+};
+
+static owl_output *output_from_wl_output(
+        owl_display *display,
+        struct wl_resource *output_resource
+    ) {
+	owl_output *wanted = output_resource ? wl_resource_get_user_data(output_resource) : NULL;
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i] == wanted) return wanted;
+	}
+	return display->output_count > 0 ? display->outputs[0] : NULL;
+}
+
+static owl_screencopy_frame *create_screencopy_frame(
+        owl_display *display,
+        struct wl_client *client,
+        uint32_t id,
+        owl_output *output,
+        int32_t x,
+        int32_t y,
+        int32_t w,
+        int32_t h,
+        bool overlay_cursor,
+        uint32_t version
+    ) {
+	owl_screencopy_frame *frame = calloc(1, sizeof(owl_screencopy_frame));
+	if (!frame) return NULL;
+
+	frame->display = display;
+	frame->output = output;
+	frame->state = OWL_SCREENCOPY_FRAME_PENDING;
+	frame->x = x;
+	frame->y = y;
+	frame->width = w;
+	frame->height = h;
+	frame->overlay_cursor = overlay_cursor;
+
+	frame->resource = wl_resource_create(client, &zwlr_screencopy_frame_v1_interface, version, id);
+	if (!frame->resource) {
+		free(frame);
+		return NULL;
+	}
+
+	wl_resource_set_implementation(frame->resource, &screencopy_frame_impl, frame, screencopy_frame_destroy_handler);
+
+	if (display->screencopy_frame_count < OWL_MAX_SCREENCOPY_FRAMES) {
+		display->screencopy_frames[display->screencopy_frame_count++] = frame;
+	}
+
+	uint32_t stride = w * 4;
+	zwlr_screencopy_frame_v1_send_buffer(frame->resource, WL_SHM_FORMAT_XRGB8888, w, h, stride);
+	if (version >= 3) {
+		zwlr_screencopy_frame_v1_send_buffer_done(frame->resource);
+	}
+
+	return frame;
+}
+
+static void screencopy_manager_capture_output(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t frame_id,
+        int32_t overlay_cursor,
+        struct wl_resource *output_resource
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+	owl_output *output = output_from_wl_output(display, output_resource);
+	uint32_t version = wl_resource_get_version(resource);
+
+	if (!output) {
+		struct wl_resource *frame_resource = wl_resource_create(client, &zwlr_screencopy_frame_v1_interface, version, frame_id);
+		if (frame_resource) {
+			wl_resource_set_implementation(frame_resource, &screencopy_frame_impl, NULL, NULL);
+			zwlr_screencopy_frame_v1_send_failed(frame_resource);
+		}
+		return;
+	}
+
+	wl_resource_post_no_memory(resource);
+}
+
+static void screencopy_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwlr_screencopy_manager_v1_interface screencopy_manager_impl = {
+	.capture_output = screencopy_manager_capture_output,
+	.destroy = screencopy_manager_destroy,
+};
+
+static void screencopy_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 3 ? version : 3;
+
+	struct wl_resource *resource = wl_resource_create(client, &zwlr_screencopy_manager_v1_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &screencopy_manager_impl, display, NULL);
+}
+
+void owl_screencopy_init(owl_display *display) {
+	display->screencopy_manager_global = wl_global_create(display->wayland_display,
+		&zwlr_screencopy_manager_v1_interface, 3, display, screencopy_manager_bind);
+
+	if (!display->screencopy_manager_global) {
+		fprintf(stderr, "owl: failed to create screencopy global\n");
+		return;
+	}
+}
+
+void owl_screencopy_cleanup(owl_display *display) {
+	if (display->screencopy_manager_global) {
+		wl_global_destroy(display->screencopy_manager_global);
+		display->screencopy_manager_global = NULL;
+	}
+}
+
 static void client_destroyed(struct wl_listener *listener, void *data) {
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -3973,6 +4171,7 @@ owl_display *owl_display_create(void) {
 	owl_decoration_init(display);
 	owl_layer_shell_init(display);
 	owl_workspace_init(display);
+	owl_screencopy_init(display);
 	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -3992,6 +4191,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
+	owl_screencopy_cleanup(display);
 	owl_layer_shell_cleanup(display);
 	owl_decoration_cleanup(display);
 	owl_xdg_shell_cleanup(display);

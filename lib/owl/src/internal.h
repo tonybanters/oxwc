@@ -147,6 +147,25 @@ typedef struct {
 	owl_workspace_callback callback;
 	void *data;
 } workspace_callback_entry;
+
+typedef enum {
+	OWL_SCREENCOPY_FRAME_PENDING,
+	OWL_SCREENCOPY_FRAME_COPYING,
+	OWL_SCREENCOPY_FRAME_FAILED,
+} owl_screencopy_frame_state;
+
+typedef struct owl_screencopy_frame {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_output *output;
+	owl_screencopy_frame_state state;
+	int32_t x, y, width, height;
+	bool overlay_cursor;
+	bool with_damage;
+	owl_shm_buffer *buffer;
+} owl_screencopy_frame;
+
+#define OWL_MAX_SCREENCOPY_FRAMES 16
 #define OWL_MAX_MIME_TYPES 32
 
 typedef struct owl_data_source {
@@ -303,6 +322,7 @@ struct owl_display {
 	void *render_callback_data;
 
 	struct wl_global *screencopy_manager_global;
+	owl_screencopy_frame *screencopy_frames[OWL_MAX_SCREENCOPY_FRAMES];
 	int screencopy_frame_count;
 
 	struct wl_list data_devices;
@@ -421,6 +441,10 @@ void owl_invoke_workspace_callback(
 
 void owl_decoration_init(owl_display *display);
 void owl_decoration_cleanup(owl_display *display);
+
+void owl_screencopy_init(owl_display *display);
+void owl_screencopy_cleanup(owl_display *display);
+void owl_screencopy_do_copy(owl_screencopy_frame *frame);
 
 void owl_selection_init(owl_display *display);
 void owl_selection_send_offer(owl_display *display, struct wl_client *client);

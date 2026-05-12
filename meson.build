@@ -37,6 +37,7 @@ server_protocols = [
   'xdg-output-unstable-v1',
   'ext-workspace-v1',
   'xdg-decoration-unstable-v1',
+  'wlr-screencopy-unstable-v1',
 ]
 
 server_proto_src = []
