@@ -3804,9 +3804,46 @@ static void screencopy_frame_copy(
 	}
 }
 
+static void screencopy_frame_copy_with_damage(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *buffer_resource
+    ) {
+	owl_screencopy_frame *frame = wl_resource_get_user_data(resource);
+	if (!frame) return;
+
+	if (frame->state != OWL_SCREENCOPY_FRAME_PENDING) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_ALREADY_USED,
+			"frame already used");
+		return;
+	}
+
+	owl_shm_buffer *buffer = wl_resource_get_user_data(buffer_resource);
+	if (!buffer || !buffer->pool || !buffer->pool->data) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
+			"invalid buffer");
+		return;
+	}
+
+	if (buffer->width != frame->width || buffer->height != frame->height) {
+		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
+			"buffer dimensions mismatch");
+		return;
+	}
+
+	frame->buffer = buffer;
+	frame->state = OWL_SCREENCOPY_FRAME_COPYING;
+	frame->with_damage = true;
+
+	if (frame->output) {
+		owl_render_frame(frame->display, frame->output);
+	}
+}
+
 static const struct zwlr_screencopy_frame_v1_interface screencopy_frame_impl = {
 	.copy = screencopy_frame_copy,
 	.destroy = screencopy_frame_destroy,
+	.copy_with_damage = screencopy_frame_copy_with_damage,
 };
 
 static owl_output *output_from_wl_output(
