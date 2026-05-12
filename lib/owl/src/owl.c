@@ -3925,12 +3925,63 @@ static void screencopy_manager_capture_output(
 	wl_resource_post_no_memory(resource);
 }
 
+static void screencopy_manager_capture_output_region(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t frame_id,
+        int32_t overlay_cursor,
+        struct wl_resource *output_resource,
+        int32_t x,
+        int32_t y,
+        int32_t w,
+        int32_t h
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+	owl_output *output = output_from_wl_output(display, output_resource);
+	uint32_t version = wl_resource_get_version(resource);
+
+	if (!output) {
+		struct wl_resource *frame_resource = wl_resource_create(client, &zwlr_screencopy_frame_v1_interface, version, frame_id);
+		if (frame_resource) {
+			wl_resource_set_implementation(frame_resource, &screencopy_frame_impl, NULL, NULL);
+			zwlr_screencopy_frame_v1_send_failed(frame_resource);
+		}
+		return;
+	}
+
+	int right = (int)lroundf((x + w) * output->scale);
+	int bottom = (int)lroundf((y + h) * output->scale);
+	x = (int)lroundf(x * output->scale);
+	y = (int)lroundf(y * output->scale);
+	w = right - x;
+	h = bottom - y;
+
+	if (x < 0) x = 0;
+	if (y < 0) y = 0;
+	if (w <= 0 || h <= 0) {
+		struct wl_resource *frame_resource = wl_resource_create(client, &zwlr_screencopy_frame_v1_interface, version, frame_id);
+		if (frame_resource) {
+			wl_resource_set_implementation(frame_resource, &screencopy_frame_impl, NULL, NULL);
+			zwlr_screencopy_frame_v1_send_failed(frame_resource);
+		}
+		return;
+	}
+
+	owl_screencopy_frame *frame = create_screencopy_frame(display, client, frame_id, output,
+		x, y, w, h, overlay_cursor != 0, version);
+
+	if (!frame) {
+		wl_resource_post_no_memory(resource);
+	}
+}
+
 static void screencopy_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
 
 static const struct zwlr_screencopy_manager_v1_interface screencopy_manager_impl = {
 	.capture_output = screencopy_manager_capture_output,
+	.capture_output_region = screencopy_manager_capture_output_region,
 	.destroy = screencopy_manager_destroy,
 };
 
