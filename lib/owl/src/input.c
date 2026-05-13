@@ -150,11 +150,13 @@ static owl_window *find_window_at(
         int y,
         bool fullscreen
     ) {
+    owl_output *output = owl_output_at(display, x, y);
     owl_window *window;
     wl_list_for_each(window, &display->windows, link) {
         if (!window->mapped || window->popup || window->fullscreen != fullscreen) {
             continue;
         }
+        if (window->output && window->output != output) continue;
         if (x >= window->x && x < window->x + window->width &&
             y >= window->y && y < window->y + window->height) {
             return window;
@@ -310,6 +312,18 @@ static void update_pointer_focus(owl_display *display) {
     owl_surface *surface = NULL;
     double local_x = 0, local_y = 0;
 
+    if (display->locked) {
+        owl_output *output = owl_output_at(display, (int)display->pointer_x, (int)display->pointer_y);
+        for (int i = 0; i < display->lock_surface_count; i++) {
+            local_x = display->pointer_x - output->x;
+            local_y = display->pointer_y - output->y;
+            break;
+        }
+    } else {
+        pointer_target_at(display, display->pointer_x, display->pointer_y,
+                          &surface, &local_x, &local_y);
+    }
+
     if (surface != display->pointer_focus) {
         owl_seat_set_pointer_focus(display, surface, local_x, local_y);
     }
@@ -333,6 +347,15 @@ static void pointer_moved(owl_display *display) {
     }
 
     update_pointer_focus(display);
+
+    owl_output *pointer_output = owl_output_at(display, (int)display->pointer_x, (int)display->pointer_y);
+    if (display->pointer_output && display->pointer_output != pointer_output) {
+        owl_render_frame(display, display->pointer_output);
+    }
+    display->pointer_output = pointer_output;
+    if (pointer_output) {
+        owl_render_frame(display, pointer_output);
+    }
 
     struct owl_input input = {
         .keycode = 0,

@@ -2099,6 +2099,41 @@ static void popup_unconstrain(owl_popup *popup) {
 
 	int px, py;
 	popup_parent_origin(popup, &px, &py);
+	owl_output *out = owl_output_at(popup->display, px + p->anchor_x, py + p->anchor_y);
+	if (out) {
+		int ox = out->x - px;
+		int oy = out->y - py;
+		int ow = out->width;
+		int oh = out->height;
+
+		if ((x < ox || x + w > ox + ow) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X)) {
+			int fx, fy;
+			positioner_place(p, flip_x(p->anchor), flip_x(p->gravity), w, h, &fx, &fy);
+			if (fx >= ox && fx + w <= ox + ow) x = fx;
+		}
+		if ((x < ox || x + w > ox + ow) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X)) {
+			if (x + w > ox + ow) x = ox + ow - w;
+			if (x < ox) x = ox;
+		}
+		if ((x < ox || x + w > ox + ow) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X)) {
+			if (x < ox) { w -= ox - x; x = ox; }
+			if (x + w > ox + ow) w = ox + ow - x;
+		}
+
+		if ((y < oy || y + h > oy + oh) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y)) {
+			int fx, fy;
+			positioner_place(p, flip_y(p->anchor), flip_y(p->gravity), w, h, &fx, &fy);
+			if (fy >= oy && fy + h <= oy + oh) y = fy;
+		}
+		if ((y < oy || y + h > oy + oh) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y)) {
+			if (y + h > oy + oh) y = oy + oh - h;
+			if (y < oy) y = oy;
+		}
+		if ((y < oy || y + h > oy + oh) && (adj & XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y)) {
+			if (y < oy) { h -= oy - y; y = oy; }
+			if (y + h > oy + oh) h = oy + oh - y;
+		}
+	}
 
 	popup->x = x;
 	popup->y = y;
@@ -2849,6 +2884,8 @@ static void layer_shell_get_layer_surface(
 
 	if (output_resource) {
 		ls->output = output_from_wl_output(display, output_resource);
+	} else {
+		ls->output = owl_output_at(display, (int)display->pointer_x, (int)display->pointer_y);
 	}
 
 	uint32_t version = wl_resource_get_version(resource);
@@ -3324,6 +3361,19 @@ owl_output **owl_display_get_outputs(owl_display *display, int *count) {
 	}
 	*count = display->output_count;
 	return display->outputs;
+}
+
+owl_output *owl_output_at(owl_display *display, int x, int y) {
+	if (!display) return NULL;
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *out = display->outputs[i];
+		if (!out) continue;
+		if (x >= out->x && x < out->x + out->width &&
+		    y >= out->y && y < out->y + out->height) {
+			return out;
+		}
+	}
+	return display->output_count > 0 ? display->outputs[0] : NULL;
 }
 
 typedef struct {

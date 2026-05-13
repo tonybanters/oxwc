@@ -481,12 +481,21 @@ static void render_layer_surfaces(owl_display *display, owl_output *output, owl_
     }
 }
 
+/**
+ * a window pinned to an output is only drawn there, so a scrolled off column
+ * doesn't show up on the monitor next to it
+ */
+static bool window_on_output(owl_window *window, owl_output *output) {
+    return !window->output || window->output == output;
+}
+
 static void render_windows(owl_display *display, owl_output *output, bool fullscreen) {
     owl_window *window;
     wl_list_for_each_reverse(window, &display->windows, link) {
         if (!window->mapped || window->popup || !window->surface || !window->surface->has_content) {
             continue;
         }
+        if (!window_on_output(window, output)) continue;
         if (window->fullscreen != fullscreen) {
             continue;
         }
@@ -511,6 +520,7 @@ static void render_popups(owl_display *display, owl_output *output) {
         int x, y;
         owl_popup_get_position(popup, &x, &y);
         owl_window *root = owl_popup_root_window(popup);
+        if (root && !window_on_output(root, output)) continue;
         owl_render_surface_tree(display, popup->window->surface,
                                 x - popup->window->geometry_x,
                                 y - popup->window->geometry_y);
@@ -586,6 +596,15 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(shader_program);
+
+        wl_list_for_each_reverse(sc_window, &display->windows, link) {
+            if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
+                window_on_output(sc_window, output)) {
+                owl_render_surface_tree(display, sc_window->surface,
+                                        sc_window->x - sc_window->geometry_x,
+                                        sc_window->y - sc_window->geometry_y);
+            }
+        }
 
         glDisable(GL_BLEND);
     }
