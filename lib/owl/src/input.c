@@ -468,6 +468,19 @@ static void handle_pointer_button(owl_display *display, struct libinput_event_po
                    libinput_event_pointer_get_button_state(event));
 }
 
+static void handle_gesture_swipe(
+        owl_display *display,
+        struct libinput_event_gesture *event,
+        owl_gesture_event type
+    ) {
+    owl_gesture gesture = {
+        .fingers = libinput_event_gesture_get_finger_count(event),
+        .dx = (type == OWL_GESTURE_SWIPE_UPDATE) ? libinput_event_gesture_get_dx(event) : 0.0,
+        .dy = (type == OWL_GESTURE_SWIPE_UPDATE) ? libinput_event_gesture_get_dy(event) : 0.0,
+    };
+    owl_invoke_gesture_callback(display, type, &gesture);
+}
+
 static void handle_pointer_axis(owl_display *display, struct libinput_event_pointer *event) {
     if (libinput_event_pointer_has_axis(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL)) {
         double value = libinput_event_pointer_get_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
@@ -503,6 +516,15 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
                 break;
             case LIBINPUT_EVENT_POINTER_AXIS:
                 handle_pointer_axis(display, libinput_event_get_pointer_event(event));
+                break;
+            case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
+                handle_gesture_swipe(display, libinput_event_get_gesture_event(event), OWL_GESTURE_SWIPE_BEGIN);
+                break;
+            case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
+                handle_gesture_swipe(display, libinput_event_get_gesture_event(event), OWL_GESTURE_SWIPE_UPDATE);
+                break;
+            case LIBINPUT_EVENT_GESTURE_SWIPE_END:
+                handle_gesture_swipe(display, libinput_event_get_gesture_event(event), OWL_GESTURE_SWIPE_END);
                 break;
             default:
                 break;

@@ -137,6 +137,22 @@ void owl_set_workspace_callback(
 	display->workspace_callback_count[type]++;
 }
 
+void owl_set_gesture_callback(
+        owl_display *display,
+        owl_gesture_event type,
+        owl_gesture_callback callback,
+        void *data
+    ) {
+	if (!display || type < 0 || type > OWL_GESTURE_SWIPE_END) return;
+
+	int count = display->gesture_callback_count[type];
+	if (count >= OWL_MAX_CALLBACKS) return;
+
+	display->gesture_callbacks[type][count].callback = callback;
+	display->gesture_callbacks[type][count].data = data;
+	display->gesture_callback_count[type]++;
+}
+
 void owl_invoke_window_callback(owl_display *display, owl_window_event type, owl_window *window) {
 	if (!display || type < 0 || type > OWL_WINDOW_EVENT_REQUEST_RESIZE) return;
 
@@ -203,6 +219,22 @@ void owl_invoke_workspace_callback(
 		workspace_callback_entry *entry = &display->workspace_callbacks[type][i];
 		if (entry->callback) {
 			entry->callback(display, workspace, entry->data);
+		}
+	}
+}
+
+void owl_invoke_gesture_callback(
+        owl_display *display,
+        owl_gesture_event type,
+        owl_gesture *gesture
+    ) {
+	if (!display || type < 0 || type > OWL_GESTURE_SWIPE_END) return;
+
+	int count = display->gesture_callback_count[type];
+	for (int i = 0; i < count; i++) {
+		gesture_callback_entry *entry = &display->gesture_callbacks[type][i];
+		if (entry->callback) {
+			entry->callback(display, gesture, entry->data);
 		}
 	}
 }

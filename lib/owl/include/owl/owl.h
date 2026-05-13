@@ -105,10 +105,22 @@ typedef enum {
 } owl_workspace_event;
 
 typedef enum {
+	OWL_GESTURE_SWIPE_BEGIN,
+	OWL_GESTURE_SWIPE_UPDATE,
+	OWL_GESTURE_SWIPE_END,
+} owl_gesture_event;
+
+typedef enum {
 	OWL_RENDER_TARGET_OUTPUT,
 	OWL_RENDER_TARGET_SCREENCAST,
 	OWL_RENDER_TARGET_SCREENSHOT,
 } owl_render_target;
+
+typedef struct owl_gesture {
+	int fingers;
+	double dx;
+	double dy;
+} owl_gesture;
 
 typedef struct owl_surface owl_surface;
 typedef struct owl_shm_pool owl_shm_pool;
@@ -220,6 +232,7 @@ typedef bool (*owl_input_callback)(owl_display *display, owl_input *input, void 
 typedef void (*owl_output_callback)(owl_display *display, owl_output *output, void *data);
 typedef void (*owl_layer_surface_callback)(owl_display *display, owl_layer_surface *surface, void *data);
 typedef void (*owl_workspace_callback)(owl_display *display, owl_workspace *workspace, void *data);
+typedef void (*owl_gesture_callback)(owl_display *display, owl_gesture *gesture, void *data);
 typedef void (*owl_render_callback)(owl_display *display, owl_window *window, void *data);
 
 owl_display *owl_display_create(void);
@@ -279,6 +292,12 @@ void owl_set_workspace_callback(
         owl_display *display,
         owl_workspace_event type,
         owl_workspace_callback callback,
+        void *data
+    );
+void owl_set_gesture_callback(
+        owl_display *display,
+        owl_gesture_event type,
+        owl_gesture_callback callback,
         void *data
     );
 

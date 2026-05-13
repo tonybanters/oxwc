@@ -148,6 +148,11 @@ typedef struct {
 	void *data;
 } workspace_callback_entry;
 
+typedef struct {
+	owl_gesture_callback callback;
+	void *data;
+} gesture_callback_entry;
+
 typedef enum {
 	OWL_SCREENCOPY_FRAME_PENDING,
 	OWL_SCREENCOPY_FRAME_COPYING,
@@ -301,6 +306,8 @@ struct owl_display {
 
 	workspace_callback_entry workspace_callbacks[3][OWL_MAX_CALLBACKS];
 	int workspace_callback_count[3];
+
+	gesture_callback_entry gesture_callbacks[3][OWL_MAX_CALLBACKS];
 	int gesture_callback_count[3];
 
 	struct wl_event_source *drm_event_source;
@@ -465,6 +472,12 @@ void owl_invoke_workspace_callback(
 
 void owl_decoration_init(owl_display *display);
 void owl_decoration_cleanup(owl_display *display);
+
+void owl_invoke_gesture_callback(
+        owl_display *display,
+        owl_gesture_event type,
+        owl_gesture *gesture
+    );
 
 void owl_screencopy_init(owl_display *display);
 void owl_screencopy_cleanup(owl_display *display);
