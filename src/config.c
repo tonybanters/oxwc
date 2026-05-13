@@ -27,8 +27,8 @@ static void config_set_defaults(dwc_config *config) {
 	config->smart_gaps = false;
 	config->gaps_enabled = true;
 	config->border_width = 2;
-	config->repeat_rate = 25;
-	config->repeat_delay = 600;
+	config->repeat_rate = 35;
+	config->repeat_delay = 200;
 	config->modkey = OWL_MOD_SUPER;
 	config->terminal = strdup("foot");
 	config->tag_count = 9;
