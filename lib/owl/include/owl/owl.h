@@ -293,4 +293,6 @@ void owl_render_rect(
     );
 void owl_set_render_callback(owl_display *display, owl_render_callback callback, void *data);
 
+void owl_set_keyboard_repeat(owl_display *display, int32_t rate, int32_t delay);
+
 #endif
