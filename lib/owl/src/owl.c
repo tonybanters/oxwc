@@ -29,6 +29,7 @@
 #include "ext-workspace-v1-protocol.h"
 #include "xdg-decoration-unstable-v1-protocol.h"
 #include "wlr-screencopy-unstable-v1-protocol.h"
+#include "wp-primary-selection-unstable-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -4019,6 +4020,188 @@ void owl_screencopy_cleanup(owl_display *display) {
 	}
 }
 
+void owl_primary_source_send(owl_primary_source *source, const char *mime_type, int fd) {
+	if (!source || !source->resource) return;
+}
+
+static void primary_source_cancel(owl_primary_source *source) {
+	if (!source || !source->resource) return;
+}
+
+void owl_primary_source_release(owl_primary_source *source) {
+	owl_display *display = source->display;
+	bool was_selection = display->primary_source == source;
+	if (was_selection) {
+		display->primary_source = NULL;
+	}
+
+	for (int i = 0; i < source->mime_type_count; i++) {
+		free(source->mime_types[i]);
+	}
+	free(source);
+}
+
+static void primary_source_destroy_handler(struct wl_resource *resource) {
+	owl_primary_source *source = wl_resource_get_user_data(resource);
+	if (source) owl_primary_source_release(source);
+}
+
+static void primary_source_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void primary_source_offer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *mime_type
+    ) {
+	owl_primary_source *source = wl_resource_get_user_data(resource);
+
+	source->mime_types[source->mime_type_count++] = strdup(mime_type);
+}
+
+static const struct zwp_primary_selection_source_v1_interface primary_source_impl = {
+	.offer = primary_source_offer,
+	.destroy = primary_source_destroy,
+};
+
+static void primary_device_destroy_handler(struct wl_resource *resource) {
+	owl_primary_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+	wl_list_remove(&device->link);
+	free(device);
+}
+
+static void primary_device_set_selection(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *source_resource,
+        uint32_t serial
+    ) {
+	owl_primary_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+
+	owl_display *display = device->display;
+	owl_primary_source *source = source_resource ? wl_resource_get_user_data(source_resource) : NULL;
+
+	display->primary_serial = serial;
+}
+
+static void primary_device_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwp_primary_selection_device_v1_interface primary_device_impl = {
+	.set_selection = primary_device_set_selection,
+	.destroy = primary_device_destroy,
+};
+
+static void primary_manager_create_source(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_primary_source *source = calloc(1, sizeof(owl_primary_source));
+	if (!source) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	source->display = display;
+	wl_list_init(&source->offers);
+	uint32_t version = wl_resource_get_version(resource);
+	source->resource = wl_resource_create(client, &zwp_primary_selection_source_v1_interface,
+		version, id);
+	if (!source->resource) {
+		free(source);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(source->resource, &primary_source_impl, source,
+		primary_source_destroy_handler);
+}
+
+static void primary_manager_get_device(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *seat
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_primary_device *device = calloc(1, sizeof(owl_primary_device));
+	if (!device) {
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	device->display = display;
+	device->client = client;
+	uint32_t version = wl_resource_get_version(resource);
+	device->resource = wl_resource_create(client, &zwp_primary_selection_device_v1_interface,
+		version, id);
+	if (!device->resource) {
+		free(device);
+		wl_resource_post_no_memory(resource);
+		return;
+	}
+
+	wl_resource_set_implementation(device->resource, &primary_device_impl, device,
+		primary_device_destroy_handler);
+	wl_list_insert(&display->primary_devices, &device->link);
+}
+
+static void primary_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwp_primary_selection_device_manager_v1_interface primary_manager_impl = {
+	.create_source = primary_manager_create_source,
+	.get_device = primary_manager_get_device,
+	.destroy = primary_manager_destroy,
+};
+
+static void primary_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+	uint32_t bound_version = version < 1 ? version : 1;
+
+	struct wl_resource *resource = wl_resource_create(client,
+		&zwp_primary_selection_device_manager_v1_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &primary_manager_impl, display, NULL);
+}
+
+void owl_primary_selection_init(owl_display *display) {
+	wl_list_init(&display->primary_devices);
+	display->primary_source = NULL;
+
+	display->primary_selection_manager_global = wl_global_create(display->wayland_display,
+		&zwp_primary_selection_device_manager_v1_interface, 1, display, primary_manager_bind);
+
+	if (!display->primary_selection_manager_global) {
+		fprintf(stderr, "owl: failed to create primary selection global\n");
+		return;
+	}
+}
+
+void owl_primary_selection_cleanup(owl_display *display) {
+	if (display->primary_selection_manager_global) {
+		wl_global_destroy(display->primary_selection_manager_global);
+		display->primary_selection_manager_global = NULL;
+	}
+}
+
 static void client_destroyed(struct wl_listener *listener, void *data) {
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -4260,6 +4443,7 @@ owl_display *owl_display_create(void) {
 	owl_layer_shell_init(display);
 	owl_workspace_init(display);
 	owl_screencopy_init(display);
+	owl_primary_selection_init(display);
 	owl_render_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -4279,6 +4463,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_render_cleanup(display);
+	owl_primary_selection_cleanup(display);
 	owl_screencopy_cleanup(display);
 	owl_layer_shell_cleanup(display);
 	owl_decoration_cleanup(display);

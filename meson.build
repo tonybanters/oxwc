@@ -38,6 +38,7 @@ server_protocols = [
   'ext-workspace-v1',
   'xdg-decoration-unstable-v1',
   'wlr-screencopy-unstable-v1',
+  'wp-primary-selection-unstable-v1',
 ]
 
 server_proto_src = []
