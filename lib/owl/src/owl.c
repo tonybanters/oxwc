@@ -1076,6 +1076,7 @@ static void data_source_offer(
         const char *mime_type
     ) {
 	owl_data_source *source = wl_resource_get_user_data(resource);
+	if (!source || source->mime_type_count >= OWL_MAX_MIME_TYPES) return;
 
 	source->mime_types[source->mime_type_count++] = strdup(mime_type);
 }
@@ -4056,6 +4057,7 @@ static void primary_source_offer(
         const char *mime_type
     ) {
 	owl_primary_source *source = wl_resource_get_user_data(resource);
+	if (!source || source->mime_type_count >= OWL_MAX_MIME_TYPES) return;
 
 	source->mime_types[source->mime_type_count++] = strdup(mime_type);
 }
