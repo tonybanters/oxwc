@@ -242,6 +242,7 @@ void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll) 
 	if (!state) return;
 
 	rect area = get_usable_area(server, output);
+	if (area.w <= 0 || area.h <= 0) return;
 
 	dwc_toplevel *t;
 
