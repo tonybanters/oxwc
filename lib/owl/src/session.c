@@ -166,6 +166,7 @@ bool owl_session_take_needs_redraw(owl_display *display) {
 
 void owl_vt_switch(owl_display *display, int vt) {
 	if (!display || !display->session || !display->session->seat) return;
+	if (vt < 1 || vt > 12) return;
 	if (libseat_switch_session(display->session->seat, vt) < 0) {
 		fprintf(stderr, "owl: vt switch failed: %s\n", strerror(errno));
 	}
