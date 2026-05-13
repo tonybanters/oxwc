@@ -199,6 +199,13 @@ typedef struct owl_primary_source {
 	struct wl_list offers;
 } owl_primary_source;
 
+typedef struct owl_primary_offer {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_primary_source *source;
+	struct wl_list link;
+} owl_primary_offer;
+
 typedef struct owl_drag {
 	owl_display *display;
 	owl_data_source *source;
@@ -467,7 +474,9 @@ void owl_selection_init(owl_display *display);
 void owl_selection_send_offer(owl_display *display, struct wl_client *client);
 void owl_primary_selection_init(owl_display *display);
 void owl_primary_selection_cleanup(owl_display *display);
+void owl_primary_send_offer(owl_display *display, struct wl_client *client);
 void owl_selection_set(owl_display *display, owl_data_source *source);
+void owl_primary_set(owl_display *display, owl_primary_source *source);
 void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd);
 void owl_data_source_release(owl_data_source *source);
 void owl_primary_source_send(owl_primary_source *source, const char *mime_type, int fd);

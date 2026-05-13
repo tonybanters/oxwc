@@ -4036,6 +4036,13 @@ void owl_primary_source_release(owl_primary_source *source) {
 		display->primary_source = NULL;
 	}
 
+	owl_primary_offer *offer, *tmp;
+	wl_list_for_each_safe(offer, tmp, &source->offers, link) {
+		offer->source = NULL;
+		wl_list_remove(&offer->link);
+		wl_list_init(&offer->link);
+	}
+
 	for (int i = 0; i < source->mime_type_count; i++) {
 		free(source->mime_types[i]);
 	}
@@ -4067,6 +4074,73 @@ static const struct zwp_primary_selection_source_v1_interface primary_source_imp
 	.destroy = primary_source_destroy,
 };
 
+static void primary_offer_destroy_handler(struct wl_resource *resource) {
+	owl_primary_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer) return;
+	if (offer->source) {
+		wl_list_remove(&offer->link);
+	}
+	free(offer);
+}
+
+static void primary_offer_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void primary_offer_receive(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *mime_type,
+        int32_t fd
+    ) {
+	owl_primary_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer || !offer->source || !offer->source->resource) {
+		close(fd);
+		return;
+	}
+
+	owl_primary_source_send(offer->source, mime_type, fd);
+	close(fd);
+}
+
+static const struct zwp_primary_selection_offer_v1_interface primary_offer_impl = {
+	.receive = primary_offer_receive,
+	.destroy = primary_offer_destroy,
+};
+
+static owl_primary_offer *create_primary_offer(
+        owl_display *display,
+        struct wl_resource *device_resource,
+        owl_primary_source *source
+    ) {
+	owl_primary_offer *offer = calloc(1, sizeof(owl_primary_offer));
+	if (!offer) return NULL;
+
+	offer->display = display;
+	offer->source = source;
+	wl_list_insert(&source->offers, &offer->link);
+
+	uint32_t version = wl_resource_get_version(device_resource);
+	offer->resource = wl_resource_create(wl_resource_get_client(device_resource),
+		&zwp_primary_selection_offer_v1_interface, version, 0);
+	if (!offer->resource) {
+		wl_list_remove(&offer->link);
+		free(offer);
+		return NULL;
+	}
+
+	wl_resource_set_implementation(offer->resource, &primary_offer_impl, offer,
+		primary_offer_destroy_handler);
+
+	zwp_primary_selection_device_v1_send_data_offer(device_resource, offer->resource);
+
+	for (int i = 0; i < source->mime_type_count; i++) {
+		zwp_primary_selection_offer_v1_send_offer(offer->resource, source->mime_types[i]);
+	}
+
+	return offer;
+}
+
 static void primary_device_destroy_handler(struct wl_resource *resource) {
 	owl_primary_device *device = wl_resource_get_user_data(resource);
 	if (!device) return;
@@ -4087,6 +4161,7 @@ static void primary_device_set_selection(
 	owl_primary_source *source = source_resource ? wl_resource_get_user_data(source_resource) : NULL;
 
 	display->primary_serial = serial;
+	owl_primary_set(display, source);
 }
 
 static void primary_device_destroy(struct wl_client *client, struct wl_resource *resource) {
@@ -4182,6 +4257,44 @@ static void primary_manager_bind(
 		return;
 	}
 	wl_resource_set_implementation(resource, &primary_manager_impl, display, NULL);
+}
+
+void owl_primary_send_offer(owl_display *display, struct wl_client *client) {
+	if (!display->primary_source) {
+		owl_primary_device *dev;
+		wl_list_for_each(dev, &display->primary_devices, link) {
+			if (dev->client == client) {
+				zwp_primary_selection_device_v1_send_selection(dev->resource, NULL);
+			}
+		}
+		return;
+	}
+
+	owl_primary_device *dev;
+	wl_list_for_each(dev, &display->primary_devices, link) {
+		if (dev->client == client) {
+			owl_primary_offer *offer = create_primary_offer(display, dev->resource,
+				display->primary_source);
+			if (offer) {
+				zwp_primary_selection_device_v1_send_selection(dev->resource, offer->resource);
+			}
+		}
+	}
+}
+
+/**
+ * same as owl_selection_set but for primary
+ */
+void owl_primary_set(owl_display *display, owl_primary_source *source) {
+	owl_primary_source *old = display->primary_source;
+	if (old && old != source) primary_source_cancel(old);
+
+	display->primary_source = source;
+
+	if (display->keyboard_focus) {
+		struct wl_client *focus_client = wl_resource_get_client(display->keyboard_focus->resource);
+		owl_primary_send_offer(display, focus_client);
+	}
 }
 
 void owl_primary_selection_init(owl_display *display) {
