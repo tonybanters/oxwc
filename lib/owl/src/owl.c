@@ -4614,6 +4614,13 @@ void owl_display_run(owl_display *display) {
 	while (display->running) {
 		wl_display_flush_clients(display->wayland_display);
 		wl_event_loop_dispatch(display->event_loop, -1);
+		if (owl_session_take_needs_redraw(display)) {
+			for (int i = 0; i < display->output_count; i++) {
+				if (display->outputs[i]) {
+					owl_render_frame(display, display->outputs[i]);
+				}
+			}
+		}
 	}
 }
 

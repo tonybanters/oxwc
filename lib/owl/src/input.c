@@ -87,6 +87,23 @@ static void handle_keyboard_key(owl_display *display, struct libinput_event_keyb
         update_modifier_state(display);
     }
 
+    if (state == LIBINPUT_KEY_STATE_PRESSED &&
+        (display->modifier_state & OWL_MOD_CTRL) &&
+        (display->modifier_state & OWL_MOD_ALT)) {
+        if (keycode >= 59 && keycode <= 68) {
+            owl_vt_switch(display, keycode - 58);
+            return;
+        }
+        if (keycode == 87) {
+            owl_vt_switch(display, 11);
+            return;
+        }
+        if (keycode == 88) {
+            owl_vt_switch(display, 12);
+            return;
+        }
+    }
+
     xkb_keysym_t keysym = XKB_KEY_NoSymbol;
     if (display->xkb_state) {
         keysym = xkb_state_key_get_one_sym(display->xkb_state, keycode + 8);

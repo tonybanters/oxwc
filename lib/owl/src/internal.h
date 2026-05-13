@@ -491,6 +491,8 @@ void owl_drag_start(
 void owl_drag_update(owl_display *display, double x, double y);
 void owl_drag_drop(owl_display *display);
 void owl_drag_cancel(owl_display *display);
+
+void owl_vt_switch(owl_display *display, int vt);
 owl_surface *owl_surface_tree_at(
         owl_surface *surface,
         double x,
@@ -506,5 +508,6 @@ void owl_session_cleanup(owl_display *display);
 int owl_session_open_device(owl_display *display, const char *path);
 void owl_session_close_device(owl_display *display, int fd);
 bool owl_session_is_active(owl_display *display);
+bool owl_session_take_needs_redraw(owl_display *display);
 
 #endif

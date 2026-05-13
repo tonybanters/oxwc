@@ -156,3 +156,17 @@ void owl_session_close_device(owl_display *display, int fd) {
 bool owl_session_is_active(owl_display *display) {
 	return display && display->session && display->session->active;
 }
+
+bool owl_session_take_needs_redraw(owl_display *display) {
+	if (!display || !display->session) return false;
+	if (!display->session->needs_redraw) return false;
+	display->session->needs_redraw = false;
+	return true;
+}
+
+void owl_vt_switch(owl_display *display, int vt) {
+	if (!display || !display->session || !display->session->seat) return;
+	if (libseat_switch_session(display->session->seat, vt) < 0) {
+		fprintf(stderr, "owl: vt switch failed: %s\n", strerror(errno));
+	}
+}
