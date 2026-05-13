@@ -1113,6 +1113,46 @@ void server_cleanup(dwc_server *server) {
 	owl_display_destroy(server->display);
 }
 
+static int focus_stack_remove(dwc_server *server, dwc_toplevel *toplevel) {
+	for (int i = 0; i < server->focus_stack_len; i++) {
+		if (server->focus_stack[i].toplevel == toplevel) {
+			int saved_scroll = server->focus_stack[i].scroll_offset;
+			memmove(&server->focus_stack[i], &server->focus_stack[i + 1],
+			        (server->focus_stack_len - i - 1) * sizeof(dwc_focus_entry));
+			server->focus_stack_len--;
+			return saved_scroll;
+		}
+	}
+	dwc_output_state *state = toplevel ? get_output_state(server, toplevel->output) : NULL;
+	return state ? state->scroll_offset : 0;
+}
+
+static void focus_stack_push(dwc_server *server, dwc_toplevel *toplevel) {
+	focus_stack_remove(server, toplevel);
+
+	if (server->focus_stack_len >= DWC_FOCUS_STACK_SIZE) {
+		memmove(&server->focus_stack[0], &server->focus_stack[1],
+		        (DWC_FOCUS_STACK_SIZE - 1) * sizeof(dwc_focus_entry));
+		server->focus_stack_len = DWC_FOCUS_STACK_SIZE - 1;
+	}
+
+	dwc_output_state *state = get_output_state(server, toplevel->output);
+	server->focus_stack[server->focus_stack_len++] = (dwc_focus_entry){
+		.toplevel = toplevel,
+		.scroll_offset = state ? state->scroll_offset : 0,
+	};
+}
+
+static dwc_focus_entry *focus_stack_get_previous(dwc_server *server) {
+	for (int i = server->focus_stack_len - 1; i >= 0; i--) {
+		dwc_focus_entry *entry = &server->focus_stack[i];
+		if (entry->toplevel && is_visible(entry->toplevel)) {
+			return entry;
+		}
+	}
+	return NULL;
+}
+
 dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window) {
 	dwc_toplevel *toplevel = calloc(1, sizeof(dwc_toplevel));
 	if (!toplevel) {
@@ -1157,8 +1197,16 @@ void toplevel_destroy(dwc_toplevel *toplevel) {
 	dwc_server *server = toplevel->server;
 	dwc_output_state *state = get_output_state(server, toplevel->output);
 
+	int saved_scroll = focus_stack_remove(server, toplevel);
+
 	if (state && state->focused == toplevel) {
 		state->focused = NULL;
+		dwc_focus_entry *entry = focus_stack_get_previous(server);
+		if (entry && entry->toplevel->output == toplevel->output) {
+			state->focused = entry->toplevel;
+			state->scroll_offset = saved_scroll;
+			owl_window_focus(entry->toplevel->window);
+		}
 	}
 	for (int i = 0; i < server->output_count; i++) {
 		if (server->output_states[i].gesture_start_focused == toplevel) {
@@ -1192,6 +1240,7 @@ void toplevel_focus(dwc_toplevel *toplevel) {
 	if (state) {
 		state->focused = toplevel;
 	}
+	focus_stack_push(server, toplevel);
 	owl_window_focus(toplevel->window);
 }
 

@@ -20,6 +20,13 @@ typedef struct {
 typedef struct dwc_toplevel dwc_toplevel;
 typedef struct dwc_server dwc_server;
 
+#define DWC_FOCUS_STACK_SIZE 32
+
+typedef struct {
+	dwc_toplevel *toplevel;
+	int scroll_offset;
+} dwc_focus_entry;
+
 #define DWC_MAX_OUTPUTS 8
 
 typedef struct {
@@ -75,6 +82,9 @@ struct dwc_server {
 	int grab_width, grab_height;
 	int grab_pos_x, grab_pos_y;
 	uint32_t resize_edges;
+
+	dwc_focus_entry focus_stack[DWC_FOCUS_STACK_SIZE];
+	int focus_stack_len;
 
 	int ipc_fd;
 	char *ipc_path;
