@@ -956,6 +956,9 @@ static void on_output_connect(owl_display *display, owl_output *output, void *da
 	dwc_server *server = data;
 
 	if (server->output_count < DWC_MAX_OUTPUTS) {
+		for (int i = 0; i < server->output_count; i++) {
+			if (server->output_states[i].output == output) return;
+		}
 		memset(&server->output_states[server->output_count], 0, sizeof(dwc_output_state));
 		server->output_states[server->output_count].output = output;
 		init_output_tags(server, &server->output_states[server->output_count]);
