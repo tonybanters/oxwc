@@ -20,7 +20,7 @@ typedef struct {
 typedef struct dwc_toplevel dwc_toplevel;
 typedef struct dwc_server dwc_server;
 
-#define DWC_FOCUS_STACK_SIZE 32
+#define DWC_FOCUS_STACK_SIZE 64
 
 typedef struct {
 	dwc_toplevel *toplevel;
