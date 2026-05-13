@@ -26,6 +26,7 @@ static void reset_child_signals(void) {
 
 void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll);
 void arrange_all(dwc_server *server);
+static void move_toplevel_to_output(dwc_server *server, dwc_toplevel *t, owl_output *out);
 static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating);
 static void update_workspace_states(dwc_server *server);
 static void update_workspace_clients(dwc_server *server);
@@ -546,6 +547,67 @@ static void move_in_stack(dwc_server *server, int dir) {
 			list_insert_after(t, target);
 		}
 	}
+	arrange(server);
+}
+
+static owl_output *output_relative(dwc_server *server, owl_output *from, int dir) {
+	if (server->output_count < 2) return NULL;
+	int idx = 0;
+	for (int i = 0; i < server->output_count; i++) {
+		if (server->output_states[i].output == from) { idx = i; break; }
+	}
+	int next = (idx + dir + server->output_count) % server->output_count;
+	return server->output_states[next].output;
+}
+
+static void move_toplevel_to_output(dwc_server *server, dwc_toplevel *t, owl_output *out) {
+	if (!t || !out || t->output == out) return;
+
+	dwc_output_state *old_state = get_output_state(server, t->output);
+	dwc_output_state *new_state = get_output_state(server, out);
+	owl_output *old = t->output;
+
+	if (old_state && old_state->focused == t) {
+		old_state->focused = NULL;
+		for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+			if (o != t && is_focusable_on(o, old)) { old_state->focused = o; break; }
+		}
+	}
+
+	if (t->is_floating && old) {
+		t->float_x += out->x - old->x;
+		t->float_y += out->y - old->y;
+		if (t->float_x + t->float_w > out->x + out->width) t->float_x = out->x + out->width - t->float_w;
+		if (t->float_y + t->float_h > out->y + out->height) t->float_y = out->y + out->height - t->float_h;
+		if (t->float_x < out->x) t->float_x = out->x;
+		if (t->float_y < out->y) t->float_y = out->y;
+	}
+
+	t->output = out;
+	if (new_state) {
+		t->tags = new_state->tagset;
+		new_state->focused = t;
+	}
+	set_active_output(server, out);
+	update_workspace_clients(server);
+	owl_window_focus(t->window);
+}
+
+static void focus_monitor(dwc_server *server, int dir) {
+	owl_output *out = output_relative(server, server->active_output, dir);
+	if (!out) return;
+
+	set_active_output(server, out);
+	focus_first_visible(server);
+	arrange(server);
+}
+
+static void move_to_monitor(dwc_server *server, int dir) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t) return;
+	owl_output *out = output_relative(server, t->output, dir);
+	if (!out) return;
+	move_toplevel_to_output(server, t, out);
 	arrange(server);
 }
 
@@ -1208,6 +1270,12 @@ bool server_dispatch(
 	case ACTION_MOVE_PREV:
 		move_in_stack(server, -1);
 		break;
+	case ACTION_FOCUS_MONITOR:
+		focus_monitor(server, int_arg >= 0 ? 1 : -1);
+		break;
+	case ACTION_MOVE_TO_MONITOR:
+		move_to_monitor(server, int_arg >= 0 ? 1 : -1);
+		break;
 	case ACTION_TOGGLE_FULLSCREEN:
 		toggle_fullscreen(server);
 		break;
@@ -1255,6 +1323,9 @@ void reset_cursor_mode(dwc_server *server) {
 	int px, py;
 	owl_display_get_pointer(server->display, &px, &py);
 	owl_output *out = owl_output_at(server->display, px, py);
+	if (out && out != toplevel->output) {
+		move_toplevel_to_output(server, toplevel, out);
+	}
 	arrange(server);
 }
 
