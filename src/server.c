@@ -31,6 +31,12 @@ static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating);
 static void update_workspace_states(dwc_server *server);
 static void update_workspace_clients(dwc_server *server);
 
+static uint64_t get_time_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
 static dwc_output_state *get_output_state(dwc_server *server, owl_output *output) {
 	for (int i = 0; i < server->output_count; i++) {
 		if (server->output_states[i].output == output) {
@@ -1084,6 +1090,94 @@ static void on_render_window(owl_display *display, owl_window *window, void *dat
 	owl_render_rect(x + w, y, bw, h, color[0], color[1], color[2], color[3]);
 }
 
+static bool gestures_active(dwc_server *server) {
+}
+
+static void on_gesture_begin(owl_display *display, owl_gesture *gesture, void *data) {
+	dwc_server *server = data;
+
+	if (gesture->fingers == 3 && gestures_active(server)) {
+		dwc_output_state *state = get_active_state(server);
+		if (!state) return;
+		state->gesture_active = true;
+		state->gesture_start_offset = state->scroll_offset;
+		state->gesture_start_focused = state->focused;
+		state->gesture_cumulative_dx = 0;
+		state->gesture_history_len = 0;
+	}
+}
+
+static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *data) {
+	dwc_server *server = data;
+
+	if (gesture->fingers == 3) {
+		dwc_output_state *state = get_active_state(server);
+		if (!state || !state->output || !state->gesture_active) return;
+
+		rect area = get_usable_area(server, state->output);
+		int n = count_tiled_on(server, state->output);
+		int gap_inner, gap_outer;
+
+		int total_width = gap_outer;
+		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+			if (is_tiled_on(t, state->output)) {
+				total_width += get_win_width(area.w, gap_inner, t->width) + gap_inner;
+			}
+		}
+
+		state->scroll_offset += (int)(gesture->dx * 2.0);
+		state->gesture_cumulative_dx += gesture->dx * 2.0;
+
+		uint64_t now = get_time_ms();
+
+		int min_scroll = -area.w;
+		int max_scroll = total_width;
+		if (state->scroll_offset < min_scroll) state->scroll_offset = min_scroll;
+		if (state->scroll_offset > max_scroll) state->scroll_offset = max_scroll;
+
+		arrange_output(server, state->output, false);
+	}
+}
+
+static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *data) {
+	dwc_server *server = data;
+
+	if (gesture->fingers == 3) {
+		dwc_output_state *state = get_active_state(server);
+		if (!state || !state->output || !state->gesture_active) return;
+
+		state->gesture_active = false;
+
+		rect area = get_usable_area(server, state->output);
+		int n = count_tiled_on(server, state->output);
+		int gap_inner, gap_outer;
+
+		dwc_toplevel *best = NULL;
+		double best_snap = 0;
+		double best_dist = 1e9;
+		int pos = gap_outer;
+
+		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+			if (!is_tiled_on(t, state->output)) continue;
+
+			int w = get_win_width(area.w, gap_inner, t->width);
+			double snap = pos - gap_outer;
+
+			pos += w + gap_inner;
+		}
+
+		if (!best) {
+			arrange_output(server, state->output, true);
+			return;
+		}
+
+		if (best_snap < 0) best_snap = 0;
+
+		state->focused = best;
+		owl_window_focus(best->window);
+	}
+}
+
 static void on_output_connect(owl_display *display, owl_output *output, void *data) {
 	dwc_server *server = data;
 
@@ -1209,6 +1303,10 @@ bool server_init(dwc_server *server, const char *config_path) {
 
 	owl_set_output_callback(server->display, OWL_OUTPUT_EVENT_CONNECT, on_output_connect, server);
 	owl_set_output_callback(server->display, OWL_OUTPUT_EVENT_DISCONNECT, on_output_disconnect, server);
+
+	owl_set_gesture_callback(server->display, OWL_GESTURE_SWIPE_BEGIN, on_gesture_begin, server);
+	owl_set_gesture_callback(server->display, OWL_GESTURE_SWIPE_UPDATE, on_gesture_update, server);
+	owl_set_gesture_callback(server->display, OWL_GESTURE_SWIPE_END, on_gesture_end, server);
 
 	owl_set_render_callback(server->display, on_render_window, server);
 

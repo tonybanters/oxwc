@@ -7,6 +7,10 @@
 #include <xkbcommon/xkbcommon.h>
 #include "config.h"
 
+typedef struct {
+	double dx;
+} dwc_gesture_event;
+
 typedef enum {
 	DWC_CURSOR_PASSTHROUGH,
 	DWC_CURSOR_MOVE,
@@ -55,7 +59,10 @@ typedef struct {
 	int scroll_offset;
 	dwc_toplevel *focused;
 	bool gesture_active;
+	int gesture_start_offset;
 	dwc_toplevel *gesture_start_focused;
+	double gesture_cumulative_dx;
+	int gesture_history_len;
 } dwc_output_state;
 
 struct dwc_toplevel {
