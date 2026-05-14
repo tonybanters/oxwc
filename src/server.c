@@ -1130,6 +1130,20 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 
 		uint64_t now = get_time_ms();
 
+		if (state->gesture_history_len < DWC_GESTURE_HISTORY_SIZE) {
+			state->gesture_history[state->gesture_history_len++] = (dwc_gesture_event){
+				.dx = gesture->dx * 2.0,
+				.timestamp_ms = now,
+			};
+		} else {
+			memmove(&state->gesture_history[0], &state->gesture_history[1],
+			        (DWC_GESTURE_HISTORY_SIZE - 1) * sizeof(dwc_gesture_event));
+			state->gesture_history[DWC_GESTURE_HISTORY_SIZE - 1] = (dwc_gesture_event){
+				.dx = gesture->dx * 2.0,
+				.timestamp_ms = now,
+			};
+		}
+
 		int min_scroll = -area.w;
 		int max_scroll = total_width;
 		if (state->scroll_offset < min_scroll) state->scroll_offset = min_scroll;
@@ -1138,6 +1152,36 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 		arrange_output(server, state->output, false);
 	}
 }
+
+static double calculate_gesture_velocity(dwc_output_state *state) {
+	if (state->gesture_history_len < 2) return 0.0;
+
+	uint64_t now = get_time_ms();
+	uint64_t cutoff = now - DWC_GESTURE_HISTORY_MS;
+
+	double total_delta = 0.0;
+	uint64_t first_time = 0;
+	uint64_t last_time = 0;
+	bool found_first = false;
+
+	for (int i = 0; i < state->gesture_history_len; i++) {
+		dwc_gesture_event *ev = &state->gesture_history[i];
+		if (ev->timestamp_ms >= cutoff) {
+			total_delta += ev->dx;
+			if (!found_first) {
+				first_time = ev->timestamp_ms;
+				found_first = true;
+			}
+			last_time = ev->timestamp_ms;
+		}
+	}
+
+	uint64_t time_diff = last_time - first_time;
+
+	return (total_delta / (double)time_diff) * 1000.0;
+}
+
+#define DECELERATION_TOUCHPAD 0.995
 
 static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *data) {
 	dwc_server *server = data;
@@ -1151,6 +1195,10 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 		rect area = get_usable_area(server, state->output);
 		int n = count_tiled_on(server, state->output);
 		int gap_inner, gap_outer;
+		double velocity = calculate_gesture_velocity(state);
+
+		double decel = 1000.0 * log(DECELERATION_TOUCHPAD);
+		double projected_offset = state->scroll_offset - (velocity / decel);
 
 		dwc_toplevel *best = NULL;
 		double best_snap = 0;
@@ -1162,6 +1210,13 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 
 			int w = get_win_width(area.w, gap_inner, t->width);
 			double snap = pos - gap_outer;
+
+			double dist = fabs(snap - projected_offset);
+			if (dist < best_dist) {
+				best_dist = dist;
+				best_snap = snap;
+				best = t;
+			}
 
 			pos += w + gap_inner;
 		}

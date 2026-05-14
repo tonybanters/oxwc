@@ -7,8 +7,12 @@
 #include <xkbcommon/xkbcommon.h>
 #include "config.h"
 
+#define DWC_GESTURE_HISTORY_SIZE 32
+#define DWC_GESTURE_HISTORY_MS 100
+
 typedef struct {
 	double dx;
+	uint64_t timestamp_ms;
 } dwc_gesture_event;
 
 typedef enum {
@@ -62,6 +66,7 @@ typedef struct {
 	int gesture_start_offset;
 	dwc_toplevel *gesture_start_focused;
 	double gesture_cumulative_dx;
+	dwc_gesture_event gesture_history[DWC_GESTURE_HISTORY_SIZE];
 	int gesture_history_len;
 } dwc_output_state;
 
