@@ -47,6 +47,13 @@ typedef enum {
 } dwc_action;
 
 typedef enum {
+	DWC_LAYOUT_ERROR = -1,
+	DWC_LAYOUT_SCROLLING,
+	DWC_LAYOUT_TILING,
+	DWC_LAYOUT_COUNT,
+} dwc_layout;
+
+typedef enum {
 	DWC_FLOAT_CENTER,
 	DWC_FLOAT_TOP_LEFT,
 	DWC_FLOAT_TOP_RIGHT,
@@ -77,6 +84,10 @@ typedef struct {
 	int tag_count;
 	bool warp_cursor;
 	bool warp_cursor_on_send;
+
+	dwc_layout default_layout;
+	dwc_layout tag_layouts[DWC_MAX_TAGS];
+	bool tag_layout_set[DWC_MAX_TAGS];
 	float master_factor;
 	int num_master;
 	dwc_float_position floating_position;

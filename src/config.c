@@ -37,6 +37,7 @@ static void config_set_defaults(dwc_config *config) {
 		snprintf(name, sizeof(name), "%d", i + 1);
 		config->tag_names[i] = strdup(name);
 	}
+	config->default_layout = DWC_LAYOUT_SCROLLING;
 	config->master_factor = 0.55f;
 	config->num_master = 1;
 	config->floating_position = DWC_FLOAT_CENTER;

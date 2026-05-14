@@ -20,6 +20,19 @@ typedef struct {
 typedef struct dwc_toplevel dwc_toplevel;
 typedef struct dwc_server dwc_server;
 
+typedef enum {
+	DWC_WIDTH_PROPORTION,
+	DWC_WIDTH_FIXED,
+} dwc_width_type;
+
+typedef struct {
+	dwc_width_type type;
+	float value;
+} dwc_width;
+
+#define DWC_PRESET_COUNT 3
+static const float dwc_width_presets[DWC_PRESET_COUNT] = { 1.0f/3.0f, 0.5f, 2.0f/3.0f };
+
 #define DWC_FOCUS_STACK_SIZE 64
 
 typedef struct {
@@ -30,6 +43,7 @@ typedef struct {
 #define DWC_MAX_OUTPUTS 8
 
 typedef struct {
+	dwc_layout layout;
 	float mfact;
 	int nmaster;
 } dwc_tag_state;
@@ -40,6 +54,7 @@ typedef struct {
 	dwc_tag_state tag_states[DWC_MAX_TAGS];
 	int scroll_offset;
 	dwc_toplevel *focused;
+	bool gesture_active;
 	dwc_toplevel *gesture_start_focused;
 } dwc_output_state;
 
@@ -54,6 +69,7 @@ struct dwc_toplevel {
 	int float_y;
 	int float_w;
 	int float_h;
+	dwc_width width;
 	int preset_index;
 	dwc_toplevel *next;
 	dwc_toplevel *prev;

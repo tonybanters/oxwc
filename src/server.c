@@ -89,6 +89,8 @@ static dwc_tag_state *current_tag_state(dwc_server *server) {
 static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 	for (int i = 0; i < DWC_MAX_TAGS; i++) {
 		dwc_tag_state *ts = &state->tag_states[i];
+		ts->layout = server->config.tag_layout_set[i]
+			? server->config.tag_layouts[i] : server->config.default_layout;
 		ts->mfact = server->config.master_factor;
 		ts->nmaster = server->config.num_master;
 	}
@@ -121,6 +123,17 @@ static bool is_focusable_on(dwc_toplevel *toplevel, owl_output *output) {
  */
 static bool anchored_to(uint32_t anchor, uint32_t edge) {
 	return (anchor & edge) == edge;
+}
+
+/**
+ * pixel width of a window in the scrolling strip
+ * proportion: (area_w - gap) * proportion - gap, fixed: just the fixed value
+ */
+static int get_win_width(int area_w, int g, dwc_width width) {
+	if (width.type == DWC_WIDTH_FIXED) {
+		return (int) width.value;
+	}
+	return (int)((area_w - g) * width.value - g);
 }
 
 /**
@@ -172,6 +185,78 @@ static int count_tiled_on(dwc_server *server, owl_output *output) {
 		if (is_tiled_on(t, output)) n++;
 	}
 	return n;
+}
+
+static void arrange_scroll(
+        dwc_server *server,
+        owl_output *output,
+        dwc_output_state *state,
+        rect area,
+        int n,
+        bool adjust_scroll
+    ) {
+	int gap_inner, gap_outer;
+	dwc_toplevel *t;
+
+	int win_height = area.h - 2 * gap_outer;
+
+	if (n == 1) {
+		state->scroll_offset = 0;
+	}
+
+	int focused_left = 0;
+	int focused_right = 0;
+	int pos = gap_outer;
+	bool found_focused = false;
+
+	for (t = server->toplevels; t; t = t->next) {
+		if (!is_tiled_on(t, output)) continue;
+
+		int win_width = get_win_width(area.w, gap_inner, t->width);
+		if (t == state->focused) {
+			focused_left = pos;
+			focused_right = pos + win_width;
+			found_focused = true;
+		}
+		pos += win_width + gap_inner;
+	}
+
+	if (!found_focused) {
+		pos = gap_outer;
+		for (t = server->toplevels; t; t = t->next) {
+			if (!is_tiled_on(t, output)) continue;
+			int win_width = get_win_width(area.w, gap_inner, t->width);
+			focused_left = pos;
+			focused_right = pos + win_width;
+			break;
+		}
+	}
+
+	if (adjust_scroll && !state->gesture_active) {
+		int view_left = state->scroll_offset;
+		int view_right = state->scroll_offset + area.w;
+
+		if (focused_left < view_left + gap_outer) {
+			state->scroll_offset = focused_left - gap_outer;
+		} else if (focused_right > view_right - gap_outer) {
+			state->scroll_offset = focused_right - area.w + gap_outer;
+		}
+
+		if (state->scroll_offset < 0) {
+			state->scroll_offset = 0;
+		}
+	}
+
+	pos = area.x + gap_outer - state->scroll_offset;
+	for (t = server->toplevels; t; t = t->next) {
+		if (!is_tiled_on(t, output)) continue;
+
+		int win_width = get_win_width(area.w, gap_inner, t->width);
+		owl_window_set_tiled(t->window, true);
+		owl_window_move(t->window, pos, area.y + gap_outer);
+		owl_window_resize(t->window, win_width, win_height);
+		pos += win_width + gap_inner;
+	}
 }
 
 /**
@@ -283,6 +368,12 @@ void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll) 
 
 	int n = count_tiled_on(server, output);
 	if (n == 0) return;
+
+	if (tag_state_on(server, state)->layout == DWC_LAYOUT_TILING) {
+		arrange_tile(server, output, state, area, n);
+	} else {
+		arrange_scroll(server, output, state, area, n, adjust_scroll);
+	}
 }
 
 void arrange_all(dwc_server *server) {
@@ -617,12 +708,53 @@ static void toggle_fullscreen(dwc_server *server) {
 	owl_window_set_fullscreen(t->window, !t->window->fullscreen);
 }
 
+static void toggle_width(dwc_server *server, int dir) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t || t->is_floating) return;
+
+	t->preset_index += dir;
+	if (t->preset_index >= DWC_PRESET_COUNT) t->preset_index = 0;
+	if (t->preset_index < 0) t->preset_index = DWC_PRESET_COUNT - 1;
+
+	t->width.type = DWC_WIDTH_PROPORTION;
+	t->width.value = dwc_width_presets[t->preset_index];
+	arrange(server);
+}
+
+static void maximize(dwc_server *server) {
+	dwc_toplevel *t = get_focused(server);
+	if (!t || t->is_floating) return;
+
+	if (t->width.type == DWC_WIDTH_PROPORTION && t->width.value >= 0.99f) {
+		t->preset_index = 1;
+		t->width.value = dwc_width_presets[1];
+	} else {
+		t->preset_index = -1;
+		t->width.type = DWC_WIDTH_PROPORTION;
+		t->width.value = 1.0f;
+	}
+	arrange(server);
+}
+
 /**
  * grows/shrinks the master area. in scrolling it resizes the focused column
  * instead (like oxwm)
  */
 static void adjust_master_factor(dwc_server *server, int percent) {
 	dwc_tag_state *ts = current_tag_state(server);
+	if (ts->layout == DWC_LAYOUT_SCROLLING) {
+		dwc_toplevel *t = get_focused(server);
+		if (!t || t->is_floating) return;
+		float v = t->width.type == DWC_WIDTH_PROPORTION ? t->width.value : 0.5f;
+		v += percent / 100.0f;
+		if (v < 0.1f) v = 0.1f;
+		if (v > 1.0f) v = 1.0f;
+		t->width.type = DWC_WIDTH_PROPORTION;
+		t->width.value = v;
+		t->preset_index = -1;
+		arrange(server);
+		return;
+	}
 	ts->mfact += percent / 100.0f;
 	if (ts->mfact < 0.05f) ts->mfact = 0.05f;
 	if (ts->mfact > 0.95f) ts->mfact = 0.95f;
@@ -1165,6 +1297,8 @@ dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window) {
 	toplevel->tags = active ? active->tagset : 1;
 	toplevel->is_fullscreen = false;
 	toplevel->preset_index = 1;
+	toplevel->width.type = DWC_WIDTH_PROPORTION;
+	toplevel->width.value = dwc_width_presets[1];
 	toplevel->output = server->active_output;
 
 	dwc_output_state *state = get_output_state(server, toplevel->output);
@@ -1300,6 +1434,12 @@ bool server_dispatch(
 		break;
 	case ACTION_FOCUS_PREV:
 		focus_prev(server);
+		break;
+	case ACTION_TOGGLE_WIDTH:
+		toggle_width(server, int_arg);
+		break;
+	case ACTION_MAXIMIZE:
+		maximize(server);
 		break;
 	case ACTION_TOGGLE_FLOATING:
 		togglefloating(server);
