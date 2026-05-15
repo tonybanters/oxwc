@@ -48,6 +48,14 @@ typedef struct {
 	int scroll_offset;
 } dwc_focus_entry;
 
+typedef struct {
+	bool active;
+	double from;
+	double to;
+	double velocity;
+	uint64_t start_time_ms;
+} dwc_scroll_anim;
+
 #define DWC_MAX_OUTPUTS 8
 
 typedef struct {
@@ -62,6 +70,7 @@ typedef struct {
 	dwc_tag_state tag_states[DWC_MAX_TAGS];
 	int scroll_offset;
 	dwc_toplevel *focused;
+	dwc_scroll_anim scroll_anim;
 	bool gesture_active;
 	int gesture_start_offset;
 	dwc_toplevel *gesture_start_focused;
@@ -100,6 +109,8 @@ struct dwc_server {
 	dwc_output_state output_states[DWC_MAX_OUTPUTS];
 	int output_count;
 	owl_output *active_output;
+
+	struct wl_event_source *anim_timer;
 
 	owl_workspace *workspaces[DWC_MAX_TAGS];
 

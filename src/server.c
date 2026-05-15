@@ -105,6 +105,78 @@ static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 	}
 }
 
+#define SPRING_STIFFNESS 600.0
+#define SPRING_DAMPING_RATIO 1.0
+#define SPRING_EPSILON 0.5
+
+static double spring_calc(dwc_scroll_anim *anim, double t) {
+	double stiffness = SPRING_STIFFNESS;
+	double beta = SPRING_DAMPING_RATIO * sqrt(stiffness);
+	double x0 = anim->from - anim->to;
+	double v0 = anim->velocity;
+	return anim->to + exp(-beta * t) * (x0 + (beta * x0 + v0) * t);
+}
+
+static int anim_tick(void *data);
+
+static void anim_start(
+        dwc_output_state *state,
+        dwc_server *server,
+        double from,
+        double to,
+        double velocity
+    ) {
+	state->scroll_anim = (dwc_scroll_anim){
+		.active = true,
+		.from = from,
+		.to = to,
+		.velocity = velocity,
+		.start_time_ms = get_time_ms(),
+	};
+	if (!server->anim_timer) {
+		struct wl_event_loop *loop = owl_display_get_event_loop(server->display);
+		server->anim_timer = wl_event_loop_add_timer(loop, anim_tick, server);
+	}
+	wl_event_source_timer_update(server->anim_timer, 16);
+}
+
+static void anim_stop(dwc_output_state *state) {
+	state->scroll_anim.active = false;
+}
+
+static int anim_tick(void *data) {
+	dwc_server *server = data;
+	bool any_active = false;
+
+	for (int i = 0; i < server->output_count; i++) {
+		dwc_output_state *state = &server->output_states[i];
+		if (!state->scroll_anim.active) continue;
+
+		any_active = true;
+		double t = (get_time_ms() - state->scroll_anim.start_time_ms) / 1000.0;
+		double pos = spring_calc(&state->scroll_anim, t);
+		double diff = fabs(pos - state->scroll_anim.to);
+
+		if (diff < SPRING_EPSILON) {
+			state->scroll_offset = (int)state->scroll_anim.to;
+			anim_stop(state);
+		} else {
+			state->scroll_offset = (int)pos;
+		}
+
+		arrange_output(server, state->output, false);
+	}
+
+	if (any_active) {
+		wl_event_source_timer_update(server->anim_timer, 16);
+	} else if (server->anim_timer) {
+		wl_event_source_timer_update(server->anim_timer, 0);
+	}
+
+	owl_display_request_frame(server->display);
+	return 0;
+}
+
 dwc_server *g_server = NULL;
 
 static bool is_visible(dwc_toplevel *toplevel) {
@@ -971,6 +1043,7 @@ static bool on_pointer_motion(owl_display *display, owl_input *input, void *data
 	dwc_toplevel *toplevel = toplevel_at(server, x, y);
 	if (toplevel) {
 		dwc_output_state *state = get_output_state(server, toplevel->output);
+		if (state && state->scroll_anim.active) return false;
 	}
 	owl_output *out = owl_output_at(display, x, y);
 	bool entered_empty_output = !toplevel && out && out != server->active_output;
@@ -1231,6 +1304,8 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 
 		state->focused = best;
 		owl_window_focus(best->window);
+
+		anim_start(state, server, state->scroll_offset, best_snap, velocity);
 	}
 }
 
