@@ -1177,6 +1177,7 @@ static double calculate_gesture_velocity(dwc_output_state *state) {
 	}
 
 	uint64_t time_diff = last_time - first_time;
+	if (time_diff == 0) return 0.0;
 
 	return (total_delta / (double)time_diff) * 1000.0;
 }
