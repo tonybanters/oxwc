@@ -1255,7 +1255,7 @@ static double calculate_gesture_velocity(dwc_output_state *state) {
 	return (total_delta / (double)time_diff) * 1000.0;
 }
 
-#define DECELERATION_TOUCHPAD 0.995
+#define DECELERATION_TOUCHPAD 0.997
 
 static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *data) {
 	dwc_server *server = data;

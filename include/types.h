@@ -8,7 +8,7 @@
 #include "config.h"
 
 #define DWC_GESTURE_HISTORY_SIZE 32
-#define DWC_GESTURE_HISTORY_MS 100
+#define DWC_GESTURE_HISTORY_MS 150
 
 typedef struct {
 	double dx;
