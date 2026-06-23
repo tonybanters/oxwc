@@ -14,6 +14,7 @@
 #define OWL_MAX_WORKSPACES 32
 #define OWL_MAX_LAYER_SURFACES 64
 #define OWL_MAX_DMABUF_PLANES 4
+#define OWL_MAX_DRM_FORMATS 64
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
@@ -21,6 +22,12 @@ typedef enum owl_buffer_type {
 } owl_buffer_type;
 
 typedef struct owl_session owl_session;
+
+typedef struct owl_drm_format {
+	uint32_t format;
+	uint64_t *modifiers;
+	int modifier_count;
+} owl_drm_format;
 
 
 typedef struct owl_shm_pool {
@@ -400,6 +407,7 @@ struct owl_display {
 	owl_drag current_drag;
 
 	struct wl_global *dmabuf_global;
+	owl_drm_format dmabuf_formats[OWL_MAX_DRM_FORMATS];
 	int dmabuf_format_count;
 	bool dmabuf_import_supported;
 

@@ -4764,6 +4764,13 @@ static void dmabuf_bind(
 	owl_display *display = data;
 	wl_client_post_no_memory(client);
 	return;
+
+	for (int i = 0; i < display->dmabuf_format_count; i++) {
+		owl_drm_format *fmt = &display->dmabuf_formats[i];
+		for (int j = 0; j < fmt->modifier_count; j++) {
+			uint64_t mod = fmt->modifiers[j];
+		}
+	}
 }
 
 void owl_dmabuf_init(owl_display *display) {

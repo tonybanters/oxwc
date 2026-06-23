@@ -74,6 +74,7 @@ static PFNEGLQUERYDMABUFFORMATSEXTPROC eglQueryDmaBufFormatsEXT;
 static PFNEGLQUERYDMABUFMODIFIERSEXTPROC eglQueryDmaBufModifiersEXT;
 
 static bool dmabuf_import_supported = false;
+static bool dmabuf_modifiers_supported = false;
 
 
 static const char *vertex_shader_source =
@@ -288,6 +289,56 @@ static bool has_egl_extension(EGLDisplay dpy, const char *ext) {
 	return false;
 }
 
+static void init_dmabuf_formats(owl_display *display) {
+	if (!eglQueryDmaBufFormatsEXT) return;
+
+	EGLint count = 0;
+	if (!eglQueryDmaBufFormatsEXT(display->egl_display, 0, NULL, &count) || count == 0)
+		return;
+
+	EGLint *formats = calloc(count, sizeof(EGLint));
+	if (!formats) return;
+
+	if (!eglQueryDmaBufFormatsEXT(display->egl_display, count, formats, &count)) {
+		free(formats);
+		return;
+	}
+
+	int added = 0;
+	for (int i = 0; i < count && added < OWL_MAX_DRM_FORMATS; i++) {
+		uint32_t fmt = formats[i];
+
+		EGLint mod_count = 0;
+		uint64_t *modifiers = NULL;
+
+		if (eglQueryDmaBufModifiersEXT) {
+			eglQueryDmaBufModifiersEXT(display->egl_display, fmt, 0, NULL, NULL, &mod_count);
+			if (mod_count > 0) {
+				modifiers = calloc(mod_count, sizeof(uint64_t));
+				if (modifiers) {
+					eglQueryDmaBufModifiersEXT(display->egl_display, fmt, mod_count,
+						modifiers, NULL, &mod_count);
+				}
+			}
+		}
+
+		if (mod_count == 0) {
+			modifiers = calloc(1, sizeof(uint64_t));
+			if (modifiers) {
+				modifiers[0] = DRM_FORMAT_MOD_INVALID;
+				mod_count = 1;
+			}
+		}
+
+		display->dmabuf_formats[added].format = fmt;
+		display->dmabuf_formats[added].modifiers = modifiers;
+		display->dmabuf_formats[added].modifier_count = mod_count;
+		added++;
+	}
+	display->dmabuf_format_count = added;
+	free(formats);
+}
+
 void owl_render_init(owl_display *display) {
 
 	if (!init_shaders()) {
@@ -310,10 +361,18 @@ void owl_render_init(owl_display *display) {
 			eglGetProcAddress("eglQueryDmaBufFormatsEXT");
 		eglQueryDmaBufModifiersEXT = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)
 			eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+		if (eglQueryDmaBufFormatsEXT && eglQueryDmaBufModifiersEXT)
+			dmabuf_modifiers_supported = true;
 	}
+
+	if (dmabuf_import_supported)
+		init_dmabuf_formats(display);
 }
 
 void owl_render_cleanup(owl_display *display) {
+	for (int i = 0; i < display->dmabuf_format_count; i++) {
+		free(display->dmabuf_formats[i].modifiers);
+	}
 	display->dmabuf_format_count = 0;
 
 	if (quad_vbo) {
@@ -367,6 +426,13 @@ bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer) {
 		attribs[attr_idx++] = buffer->offsets[i];
 		attribs[attr_idx++] = plane_attribs[i].pitch;
 		attribs[attr_idx++] = buffer->strides[i];
+
+		if (has_modifier && dmabuf_modifiers_supported) {
+			attribs[attr_idx++] = plane_attribs[i].mod_lo;
+			attribs[attr_idx++] = buffer->modifier & 0xFFFFFFFF;
+			attribs[attr_idx++] = plane_attribs[i].mod_hi;
+			attribs[attr_idx++] = buffer->modifier >> 32;
+		}
 	}
 	attribs[attr_idx++] = EGL_NONE;
 
