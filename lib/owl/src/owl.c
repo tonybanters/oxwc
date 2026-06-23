@@ -4640,6 +4640,7 @@ static owl_dmabuf_buffer *create_dmabuf_buffer(
         uint32_t format,
         uint32_t flags
     ) {
+	if (width <= 0 || height <= 0) return NULL;
 
 	for (int i = 0; i < params->plane_count; i++) {
 		if (!params->planes_set[i])
