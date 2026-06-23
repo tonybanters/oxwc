@@ -105,7 +105,7 @@ static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 	}
 }
 
-#define SPRING_STIFFNESS 600.0
+#define SPRING_STIFFNESS 800.0
 #define SPRING_DAMPING_RATIO 1.0
 #define SPRING_EPSILON 0.5
 
