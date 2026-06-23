@@ -13,6 +13,7 @@
 #define OWL_MAX_CALLBACKS 16
 #define OWL_MAX_WORKSPACES 32
 #define OWL_MAX_LAYER_SURFACES 64
+#define OWL_MAX_DMABUF_PLANES 4
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
@@ -41,6 +42,35 @@ typedef struct owl_shm_buffer {
 	uint32_t format;
 	bool busy;
 } owl_shm_buffer;
+
+typedef struct owl_dmabuf_buffer {
+	struct wl_resource *resource;
+	owl_display *display;
+	int32_t width;
+	int32_t height;
+	uint32_t format;
+	uint32_t flags;
+	int plane_count;
+	int fds[OWL_MAX_DMABUF_PLANES];
+	uint32_t offsets[OWL_MAX_DMABUF_PLANES];
+	uint32_t strides[OWL_MAX_DMABUF_PLANES];
+	uint64_t modifier;
+	void *egl_image;
+	uint32_t texture_id;
+	bool failed;
+} owl_dmabuf_buffer;
+
+typedef struct owl_dmabuf_params {
+	owl_display *display;
+	struct wl_resource *resource;
+	int fds[OWL_MAX_DMABUF_PLANES];
+	uint32_t offsets[OWL_MAX_DMABUF_PLANES];
+	uint32_t strides[OWL_MAX_DMABUF_PLANES];
+	uint64_t modifier;
+	int plane_count;
+	bool planes_set[OWL_MAX_DMABUF_PLANES];
+	bool used;
+} owl_dmabuf_params;
 
 typedef struct owl_surface_state {
 	owl_buffer_type buffer_type;
@@ -504,6 +534,10 @@ void owl_drag_start(
 void owl_drag_update(owl_display *display, double x, double y);
 void owl_drag_drop(owl_display *display);
 void owl_drag_cancel(owl_display *display);
+
+void owl_dmabuf_init(owl_display *display);
+void owl_dmabuf_cleanup(owl_display *display);
+void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer);
 
 void owl_vt_switch(owl_display *display, int vt);
 owl_surface *owl_surface_tree_at(

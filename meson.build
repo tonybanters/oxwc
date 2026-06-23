@@ -39,6 +39,7 @@ server_protocols = [
   'xdg-decoration-unstable-v1',
   'wlr-screencopy-unstable-v1',
   'wp-primary-selection-unstable-v1',
+  'linux-dmabuf-unstable-v1',
 ]
 
 server_proto_src = []

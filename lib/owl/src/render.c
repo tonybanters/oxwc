@@ -276,6 +276,30 @@ void owl_render_cleanup(owl_display *display) {
 	}
 }
 
+void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer) {
+	if (!buffer) return;
+
+	if (buffer->display) {
+		owl_surface *surface;
+		wl_list_for_each(surface, &buffer->display->surfaces, link) {
+			surface->texture_id = 0;
+		}
+	}
+
+	if (buffer->egl_image && buffer->display)
+		eglDestroyImageKHR(buffer->display->egl_display, buffer->egl_image);
+
+	if (buffer->texture_id)
+		glDeleteTextures(1, &buffer->texture_id);
+
+	for (int i = 0; i < buffer->plane_count; i++) {
+		if (buffer->fds[i] >= 0)
+			close(buffer->fds[i]);
+	}
+
+	free(buffer);
+}
+
 void owl_render_rect(
         int x,
         int y,
@@ -306,9 +330,25 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 		return 0;
 
 	if (surface->current.buffer_type == OWL_BUFFER_DMABUF) {
+		owl_dmabuf_buffer *buffer = surface->current.buffer;
+		if (!buffer || buffer->failed)
+			return 0;
+
+		if (!buffer->egl_image) {
+		}
+
+		surface->texture_id = buffer->texture_id;
+		surface->texture_width = buffer->width;
+		surface->texture_height = buffer->height;
 		surface->current.buffer = NULL;
 		return surface->texture_id;
 	}
+
+	owl_shm_buffer *buffer = surface->current.buffer;
+	owl_shm_pool *pool = buffer->pool;
+
+	if (!pool || !pool->data)
+		return 0;
 	if (surface->texture_id == 0)
 		glGenTextures(1, &surface->texture_id);
 
@@ -317,6 +357,12 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	void *pixels = (char *)pool->data + buffer->offset;
+
+	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, buffer->stride / 4);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, buffer->width, buffer->height,
+		0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, pixels);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
 
 	GLenum err = glGetError();
@@ -324,7 +370,12 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 		fprintf(stderr, "owl: shm texture upload failed: 0x%x\n", err);
 	}
 
+	surface->texture_width = buffer->width;
+	surface->texture_height = buffer->height;
+
 	glBindTexture(GL_TEXTURE_2D, 0);
+
+	wl_buffer_send_release(buffer->resource);
 	surface->current.buffer = NULL;
 
 	return surface->texture_id;
