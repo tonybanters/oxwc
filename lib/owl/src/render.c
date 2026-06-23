@@ -24,6 +24,34 @@
 #define GL_UNPACK_ROW_LENGTH_EXT 0x0CF2
 #endif
 
+#ifndef EGL_EXT_image_dma_buf_import
+#define EGL_LINUX_DMA_BUF_EXT 0x3270
+#define EGL_LINUX_DRM_FOURCC_EXT 0x3271
+#define EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
+#define EGL_DMA_BUF_PLANE0_OFFSET_EXT 0x3273
+#define EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
+#define EGL_DMA_BUF_PLANE1_FD_EXT 0x3275
+#define EGL_DMA_BUF_PLANE1_OFFSET_EXT 0x3276
+#define EGL_DMA_BUF_PLANE1_PITCH_EXT 0x3277
+#define EGL_DMA_BUF_PLANE2_FD_EXT 0x3278
+#define EGL_DMA_BUF_PLANE2_OFFSET_EXT 0x3279
+#define EGL_DMA_BUF_PLANE2_PITCH_EXT 0x327A
+#define EGL_DMA_BUF_PLANE3_FD_EXT 0x3440
+#define EGL_DMA_BUF_PLANE3_OFFSET_EXT 0x3441
+#define EGL_DMA_BUF_PLANE3_PITCH_EXT 0x3442
+#endif
+
+#ifndef EGL_EXT_image_dma_buf_import_modifiers
+#define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3443
+#define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3444
+#define EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT 0x3445
+#define EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT 0x3446
+#define EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT 0x3447
+#define EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT 0x3448
+#define EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT 0x3449
+#define EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT 0x344A
+#endif
+
 #ifndef GL_OES_EGL_image
 #define GL_OES_EGL_image 1
 typedef void *GLeglImageOES;
@@ -44,6 +72,8 @@ static PFNEGLDESTROYIMAGEKHRPROC eglDestroyImageKHR;
 static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOES;
 static PFNEGLQUERYDMABUFFORMATSEXTPROC eglQueryDmaBufFormatsEXT;
 static PFNEGLQUERYDMABUFMODIFIERSEXTPROC eglQueryDmaBufModifiersEXT;
+
+static bool dmabuf_import_supported = false;
 
 
 static const char *vertex_shader_source =
@@ -245,6 +275,19 @@ static uint32_t get_time_ms(void) {
     return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
+static bool has_egl_extension(EGLDisplay dpy, const char *ext) {
+	const char *exts = eglQueryString(dpy, EGL_EXTENSIONS);
+	if (!exts) return false;
+	size_t len = strlen(ext);
+	const char *p = exts;
+	while ((p = strstr(p, ext)) != NULL) {
+		if ((p == exts || p[-1] == ' ') && (p[len] == '\0' || p[len] == ' '))
+			return true;
+		p += len;
+	}
+	return false;
+}
+
 void owl_render_init(owl_display *display) {
 
 	if (!init_shaders()) {
@@ -255,6 +298,19 @@ void owl_render_init(owl_display *display) {
 	eglDestroyImageKHR = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
 	glEGLImageTargetTexture2DOES = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)
 		eglGetProcAddress("glEGLImageTargetTexture2DOES");
+
+	if (has_egl_extension(display->egl_display, "EGL_EXT_image_dma_buf_import") &&
+	    eglCreateImageKHR && eglDestroyImageKHR && glEGLImageTargetTexture2DOES) {
+		dmabuf_import_supported = true;
+		display->dmabuf_import_supported = true;
+	}
+
+	if (has_egl_extension(display->egl_display, "EGL_EXT_image_dma_buf_import_modifiers")) {
+		eglQueryDmaBufFormatsEXT = (PFNEGLQUERYDMABUFFORMATSEXTPROC)
+			eglGetProcAddress("eglQueryDmaBufFormatsEXT");
+		eglQueryDmaBufModifiersEXT = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)
+			eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+	}
 }
 
 void owl_render_cleanup(owl_display *display) {
@@ -274,6 +330,70 @@ void owl_render_cleanup(owl_display *display) {
 		glDeleteProgram(solid_shader_program);
 		solid_shader_program = 0;
 	}
+}
+
+bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer) {
+	if (!dmabuf_import_supported || !buffer || buffer->plane_count < 1)
+		return false;
+
+	bool has_modifier = buffer->modifier != DRM_FORMAT_MOD_INVALID;
+
+	int attr_idx = 0;
+	EGLint attribs[64];
+	attribs[attr_idx++] = EGL_WIDTH;
+	attribs[attr_idx++] = buffer->width;
+	attribs[attr_idx++] = EGL_HEIGHT;
+	attribs[attr_idx++] = buffer->height;
+	attribs[attr_idx++] = EGL_LINUX_DRM_FOURCC_EXT;
+	attribs[attr_idx++] = buffer->format;
+
+	struct {
+		EGLint fd, offset, pitch, mod_lo, mod_hi;
+	} plane_attribs[4] = {
+		{ EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE0_PITCH_EXT,
+		  EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT },
+		{ EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT,
+		  EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT },
+		{ EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE2_PITCH_EXT,
+		  EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT },
+		{ EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT,
+		  EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT },
+	};
+
+	for (int i = 0; i < buffer->plane_count; i++) {
+		attribs[attr_idx++] = plane_attribs[i].fd;
+		attribs[attr_idx++] = buffer->fds[i];
+		attribs[attr_idx++] = plane_attribs[i].offset;
+		attribs[attr_idx++] = buffer->offsets[i];
+		attribs[attr_idx++] = plane_attribs[i].pitch;
+		attribs[attr_idx++] = buffer->strides[i];
+	}
+	attribs[attr_idx++] = EGL_NONE;
+
+	EGLImageKHR image = eglCreateImageKHR(display->egl_display, EGL_NO_CONTEXT,
+		EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+	if (image == EGL_NO_IMAGE_KHR) {
+		fprintf(stderr, "owl: failed to create EGLImage from dmabuf\n");
+		return false;
+	}
+
+	if (buffer->texture_id == 0)
+		glGenTextures(1, &buffer->texture_id);
+
+	glBindTexture(GL_TEXTURE_2D, buffer->texture_id);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	if (buffer->egl_image)
+		eglDestroyImageKHR(display->egl_display, buffer->egl_image);
+	buffer->egl_image = image;
+
+	return true;
 }
 
 void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer) {
@@ -335,6 +455,10 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 			return 0;
 
 		if (!buffer->egl_image) {
+			if (!owl_dmabuf_import(display, buffer)) {
+				buffer->failed = true;
+				return 0;
+			}
 		}
 
 		surface->texture_id = buffer->texture_id;

@@ -537,6 +537,7 @@ void owl_drag_cancel(owl_display *display);
 
 void owl_dmabuf_init(owl_display *display);
 void owl_dmabuf_cleanup(owl_display *display);
+bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer);
 void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer);
 
 void owl_vt_switch(owl_display *display, int vt);
