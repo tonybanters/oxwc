@@ -40,6 +40,7 @@ server_protocols = [
   'wlr-screencopy-unstable-v1',
   'wp-primary-selection-unstable-v1',
   'linux-dmabuf-unstable-v1',
+  'viewporter',
 ]
 
 server_proto_src = []

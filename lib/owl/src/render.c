@@ -595,6 +595,8 @@ void owl_render_surface(
 	int width, height;
 	float src_x = 0.0f, src_y = 0.0f;
 	float src_w = 1.0f, src_h = 1.0f;
+
+	owl_viewport_state *vp = &surface->current.viewport;
 	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
 
 	glActiveTexture(GL_TEXTURE0);
