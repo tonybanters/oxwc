@@ -4609,12 +4609,14 @@ static void dmabuf_params_add(
 	if (plane_idx >= OWL_MAX_DMABUF_PLANES) {
 		wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_PLANE_IDX,
 			"plane index %u too large", plane_idx);
+		close(fd);
 		return;
 	}
 
 	if (params->planes_set[plane_idx]) {
 		wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_PLANE_SET,
 			"plane %u already set", plane_idx);
+		close(fd);
 		return;
 	}
 
@@ -4622,6 +4624,7 @@ static void dmabuf_params_add(
 	if (params->plane_count > 0 && params->modifier != modifier) {
 		wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_FORMAT,
 			"modifier mismatch");
+		close(fd);
 		return;
 	}
 
