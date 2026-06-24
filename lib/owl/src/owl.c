@@ -4709,10 +4709,49 @@ static void dmabuf_params_create(
 	zwp_linux_buffer_params_v1_send_created(resource, buffer_resource);
 }
 
+static void dmabuf_params_create_immed(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t buffer_id,
+        int32_t width,
+        int32_t height,
+        uint32_t format,
+        uint32_t flags
+    ) {
+	owl_dmabuf_params *params = wl_resource_get_user_data(resource);
+	if (!params) return;
+
+	if (params->used) {
+		wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ALREADY_USED,
+			"params already used");
+		return;
+	}
+	params->used = true;
+
+	owl_dmabuf_buffer *buffer = create_dmabuf_buffer(params, width, height, format, flags);
+	if (!buffer) {
+		wl_resource_post_error(resource, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_WL_BUFFER,
+			"failed to create buffer");
+		return;
+	}
+
+	struct wl_resource *buffer_resource = wl_resource_create(client, &wl_buffer_interface, 1, buffer_id);
+	if (!buffer_resource) {
+		owl_dmabuf_buffer_destroy(buffer);
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(buffer_resource, &dmabuf_buffer_impl, buffer,
+		dmabuf_buffer_destroy_handler);
+	buffer->resource = buffer_resource;
+}
+
 static const struct zwp_linux_buffer_params_v1_interface dmabuf_params_impl = {
 	.destroy = dmabuf_params_destroy,
 	.add = dmabuf_params_add,
 	.create = dmabuf_params_create,
+	.create_immed = dmabuf_params_create_immed,
 };
 
 static void dmabuf_destroy(struct wl_client *client, struct wl_resource *resource) {
