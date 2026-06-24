@@ -340,6 +340,10 @@ static void init_dmabuf_formats(owl_display *display) {
 }
 
 void owl_render_init(owl_display *display) {
+	if (!eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, display->egl_context)) {
+		fprintf(stderr, "owl: failed to make EGL context current for init\n");
+		return;
+	}
 
 	if (!init_shaders()) {
 		fprintf(stderr, "owl: failed to initialize shaders\n");
@@ -393,6 +397,9 @@ void owl_render_cleanup(owl_display *display) {
 
 bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer) {
 	if (!dmabuf_import_supported || !buffer || buffer->plane_count < 1)
+		return false;
+
+	if (!eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, display->egl_context))
 		return false;
 
 	bool has_modifier = buffer->modifier != DRM_FORMAT_MOD_INVALID;
@@ -538,6 +545,9 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 	owl_shm_pool *pool = buffer->pool;
 
 	if (!pool || !pool->data)
+		return 0;
+
+	if (!eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, display->egl_context))
 		return 0;
 	if (surface->texture_id == 0)
 		glGenTextures(1, &surface->texture_id);
