@@ -4850,6 +4850,8 @@ static void viewport_destroy_handler(struct wl_resource *resource) {
 
 	if (viewport->surface) {
 		viewport->surface->viewport = NULL;
+		viewport->surface->pending.viewport.has_src = false;
+		viewport->surface->pending.viewport.has_dst = false;
 	}
 	free(viewport);
 }
