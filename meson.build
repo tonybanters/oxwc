@@ -41,6 +41,7 @@ server_protocols = [
   'wp-primary-selection-unstable-v1',
   'linux-dmabuf-unstable-v1',
   'viewporter',
+  'idle-inhibit-unstable-v1',
 ]
 
 server_proto_src = []
@@ -68,6 +69,7 @@ owl = static_library(
     'lib/owl/src/render.c',
     'lib/owl/src/input.c',
     'lib/owl/src/session.c',
+    'lib/owl/src/idle.c',
   ),
   server_proto_src,
   include_directories: owl_inc,

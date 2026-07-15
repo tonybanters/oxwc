@@ -274,6 +274,13 @@ typedef struct owl_drag {
 	bool active;
 } owl_drag;
 
+typedef struct owl_idle_inhibitor {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_surface *surface;
+	struct wl_list link;
+} owl_idle_inhibitor;
+
 typedef struct owl_data_device {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -571,6 +578,10 @@ owl_surface *owl_surface_tree_at(
         double *local_y
     );
 bool owl_surface_accepts_input(owl_surface *surface, double x, double y);
+
+void owl_idle_init(owl_display *display);
+void owl_idle_cleanup(owl_display *display);
+void owl_idle_inhibitor_surface_destroyed(owl_display *display, owl_surface *surface);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_session_init(owl_display *display);

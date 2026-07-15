@@ -490,6 +490,7 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 
 	owl_display *display = surface->display;
 	if (surface->subsurface_resource) wl_resource_set_user_data(surface->subsurface_resource, NULL);
+	owl_idle_inhibitor_surface_destroyed(display, surface);
 
 	if (surface->parent) {
 		wl_list_remove(&surface->child_link);
@@ -5078,6 +5079,7 @@ owl_display *owl_display_create(void) {
 	owl_render_init(display);
 	owl_dmabuf_init(display);
 	owl_viewporter_init(display);
+	owl_idle_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
@@ -5095,6 +5097,7 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+	owl_idle_cleanup(display);
 	owl_render_cleanup(display);
 	owl_primary_selection_cleanup(display);
 	owl_screencopy_cleanup(display);
