@@ -4999,6 +4999,11 @@ static void owl_viewporter_init(owl_display *display) {
 	}
 }
 
+void owl_window_set_block_out_from(owl_window *window, owl_block_out_from mode) {
+	if (!window) return;
+	window->block_out_from = mode;
+}
+
 owl_display *owl_display_create(void) {
 	owl_display *display = calloc(1, sizeof(owl_display));
 	if (!display) return NULL;

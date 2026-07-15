@@ -116,6 +116,12 @@ typedef enum {
 	OWL_RENDER_TARGET_SCREENSHOT,
 } owl_render_target;
 
+typedef enum {
+	OWL_BLOCK_OUT_NONE,
+	OWL_BLOCK_OUT_SCREENCAST,
+	OWL_BLOCK_OUT_SCREEN_CAPTURE,
+} owl_block_out_from;
+
 typedef struct owl_gesture {
 	int fingers;
 	double dx;
@@ -172,6 +178,7 @@ typedef struct owl_window {
 	bool tiled;
 	bool xwayland;
 	bool override_redirect;
+	owl_block_out_from block_out_from;
 	uint32_t resize_edges;
 	void *user_data;
 	owl_output *output;
@@ -314,5 +321,7 @@ void owl_render_rect(
 void owl_set_render_callback(owl_display *display, owl_render_callback callback, void *data);
 
 void owl_set_keyboard_repeat(owl_display *display, int32_t rate, int32_t delay);
+
+void owl_window_set_block_out_from(owl_window *window, owl_block_out_from mode);
 
 #endif

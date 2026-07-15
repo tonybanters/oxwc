@@ -581,6 +581,13 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 	return surface->texture_id;
 }
 
+static bool should_block_out(owl_render_target target, owl_block_out_from block) {
+	if (block == OWL_BLOCK_OUT_NONE) return false;
+	if (block == OWL_BLOCK_OUT_SCREENCAST && target == OWL_RENDER_TARGET_SCREENCAST) return true;
+	if (block == OWL_BLOCK_OUT_SCREEN_CAPTURE && target != OWL_RENDER_TARGET_OUTPUT) return true;
+	return false;
+}
+
 void owl_render_surface(
         owl_display *display,
         owl_surface *surface,
@@ -755,9 +762,13 @@ static void render_windows(owl_display *display, owl_output *output, bool fullsc
         if (display->render_callback) {
             display->render_callback(display, window, display->render_callback_data);
         }
-        owl_render_surface_tree(display, window->surface,
-                                window->x - window->geometry_x,
-                                window->y - window->geometry_y);
+        if (should_block_out(display->current_render_target, window->block_out_from)) {
+            owl_render_rect(window->x, window->y, window->width, window->height, 0.0f, 0.0f, 0.0f, 1.0f);
+        } else {
+            owl_render_surface_tree(display, window->surface,
+                                    window->x - window->geometry_x,
+                                    window->y - window->geometry_y);
+        }
     }
 }
 
@@ -774,9 +785,13 @@ static void render_popups(owl_display *display, owl_output *output) {
         owl_popup_get_position(popup, &x, &y);
         owl_window *root = owl_popup_root_window(popup);
         if (root && !window_on_output(root, output)) continue;
-        owl_render_surface_tree(display, popup->window->surface,
-                                x - popup->window->geometry_x,
-                                y - popup->window->geometry_y);
+        if (root && should_block_out(display->current_render_target, root->block_out_from)) {
+            owl_render_rect(x, y, popup->width, popup->height, 0.0f, 0.0f, 0.0f, 1.0f);
+        } else {
+            owl_render_surface_tree(display, popup->window->surface,
+                                    x - popup->window->geometry_x,
+                                    y - popup->window->geometry_y);
+        }
     }
 }
 
@@ -834,6 +849,18 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         glUseProgram(shader_program);
 
         owl_window *sc_window;
+        wl_list_for_each_reverse(sc_window, &display->windows, link) {
+            if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
+                window_on_output(sc_window, output)) {
+                if (should_block_out(display->current_render_target, sc_window->block_out_from)) {
+                    owl_render_rect(sc_window->x, sc_window->y, sc_window->width, sc_window->height, 0.0f, 0.0f, 0.0f, 1.0f);
+                } else {
+                    owl_render_surface_tree(display, sc_window->surface,
+                                            sc_window->x - sc_window->geometry_x,
+                                            sc_window->y - sc_window->geometry_y);
+                }
+            }
+        }
 
         glDisable(GL_BLEND);
 
