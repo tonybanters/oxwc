@@ -280,6 +280,18 @@ typedef struct owl_session_lock {
 	bool locked;
 } owl_session_lock;
 
+typedef struct owl_session_lock_surface {
+	owl_display *display;
+	owl_session_lock *lock;
+	struct wl_resource *resource;
+	owl_surface *surface;
+	owl_output *output;
+	uint32_t pending_serial;
+	bool configured;
+} owl_session_lock_surface;
+
+#define OWL_MAX_LOCK_SURFACES 8
+
 typedef struct owl_idle_inhibitor {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -442,6 +454,7 @@ struct owl_display {
 
 	struct wl_global *session_lock_manager_global;
 	owl_session_lock *session_lock;
+	owl_session_lock_surface *lock_surfaces[OWL_MAX_LOCK_SURFACES];
 	int lock_surface_count;
 	bool locked;
 

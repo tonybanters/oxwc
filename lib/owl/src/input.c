@@ -315,6 +315,9 @@ static void update_pointer_focus(owl_display *display) {
     if (display->locked) {
         owl_output *output = owl_output_at(display, (int)display->pointer_x, (int)display->pointer_y);
         for (int i = 0; i < display->lock_surface_count; i++) {
+            owl_session_lock_surface *lock_surface = display->lock_surfaces[i];
+            if (!lock_surface || !output || lock_surface->output != output) continue;
+            surface = lock_surface->surface;
             local_x = display->pointer_x - output->x;
             local_y = display->pointer_y - output->y;
             break;

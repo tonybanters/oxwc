@@ -537,6 +537,12 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 	if (surface->viewport)
 		surface->viewport->surface = NULL;
 
+	for (int i = 0; i < display->lock_surface_count; i++) {
+		if (display->lock_surfaces[i]->surface == surface) {
+			display->lock_surfaces[i]->surface = NULL;
+		}
+	}
+
 	wl_list_remove(&surface->link);
 	display->surface_count--;
 
@@ -3273,6 +3279,11 @@ static void remove_output(owl_display *display, int index) {
 		ls->mapped = false;
 		if (ls->layer_surface_resource) zwlr_layer_surface_v1_send_closed(ls->layer_surface_resource);
 	}
+	for (int i = 0; i < display->lock_surface_count; i++) {
+		if (display->lock_surfaces[i] && display->lock_surfaces[i]->output == output) {
+			display->lock_surfaces[i]->output = NULL;
+		}
+	}
 	if (display->pointer_output == output) display->pointer_output = NULL;
 
 	owl_window *window;
@@ -5000,11 +5011,55 @@ static void owl_viewporter_init(owl_display *display) {
 	}
 }
 
+static void session_lock_surface_destroy_handler(struct wl_resource *resource) {
+	owl_session_lock_surface *lock_surface = wl_resource_get_user_data(resource);
+	if (!lock_surface) return;
+
+	owl_display *display = lock_surface->display;
+	for (int i = 0; i < display->lock_surface_count; i++) {
+		if (display->lock_surfaces[i] == lock_surface) {
+			memmove(&display->lock_surfaces[i], &display->lock_surfaces[i + 1],
+			        (display->lock_surface_count - i - 1) * sizeof(owl_session_lock_surface *));
+			display->lock_surface_count--;
+			break;
+		}
+	}
+	free(lock_surface);
+}
+
+static void session_lock_surface_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void session_lock_surface_ack_configure(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t serial
+    ) {
+	owl_session_lock_surface *lock_surface = wl_resource_get_user_data(resource);
+	if (!lock_surface) return;
+
+	if (serial == lock_surface->pending_serial) {
+		lock_surface->configured = true;
+	}
+}
+
+static const struct ext_session_lock_surface_v1_interface session_lock_surface_impl = {
+	.destroy = session_lock_surface_destroy,
+	.ack_configure = session_lock_surface_ack_configure,
+};
+
 static void session_lock_destroy_handler(struct wl_resource *resource) {
 	owl_session_lock *lock = wl_resource_get_user_data(resource);
 	if (!lock) return;
 
 	owl_display *display = lock->display;
+
+	for (int i = 0; i < display->lock_surface_count; i++) {
+		if (display->lock_surfaces[i]->lock == lock) {
+			display->lock_surfaces[i]->lock = NULL;
+		}
+	}
 
 	if (display->session_lock == lock) {
 		display->session_lock = NULL;
@@ -5021,6 +5076,55 @@ static void session_lock_destroy(struct wl_client *client, struct wl_resource *r
 		return;
 	}
 	wl_resource_destroy(resource);
+}
+
+static void session_lock_get_lock_surface(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface_resource,
+        struct wl_resource *output_resource
+    ) {
+	owl_session_lock *lock = wl_resource_get_user_data(resource);
+	if (!lock) return;
+
+	owl_display *display = lock->display;
+	owl_surface *surface = owl_surface_from_resource(surface_resource);
+
+	owl_output *output = output_from_wl_output(display, output_resource);
+
+	owl_session_lock_surface *lock_surface = calloc(1, sizeof(owl_session_lock_surface));
+	if (!lock_surface) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	lock_surface->display = display;
+	lock_surface->lock = lock;
+	lock_surface->surface = surface;
+	lock_surface->output = output;
+
+	lock_surface->resource = wl_resource_create(client, &ext_session_lock_surface_v1_interface, 1, id);
+	if (!lock_surface->resource) {
+		free(lock_surface);
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(lock_surface->resource, &session_lock_surface_impl,
+	                               lock_surface, session_lock_surface_destroy_handler);
+
+	if (display->lock_surface_count < OWL_MAX_LOCK_SURFACES) {
+		display->lock_surfaces[display->lock_surface_count++] = lock_surface;
+	}
+
+	owl_seat_set_keyboard_focus(display, surface);
+
+	uint32_t serial = wl_display_next_serial(display->wayland_display);
+	lock_surface->pending_serial = serial;
+	ext_session_lock_surface_v1_send_configure(lock_surface->resource, serial,
+	                                            output ? output->width : 1920,
+	                                            output ? output->height : 1080);
 }
 
 static void session_lock_unlock_and_destroy(
@@ -5045,6 +5149,7 @@ static void session_lock_unlock_and_destroy(
 
 static const struct ext_session_lock_v1_interface session_lock_impl = {
 	.destroy = session_lock_destroy,
+	.get_lock_surface = session_lock_get_lock_surface,
 	.unlock_and_destroy = session_lock_unlock_and_destroy,
 };
 
@@ -5095,6 +5200,7 @@ static void session_lock_manager_lock(
 
 static const struct ext_session_lock_manager_v1_interface session_lock_manager_impl = {
 	.destroy = session_lock_manager_destroy,
+	.lock = session_lock_manager_lock,
 };
 
 static void session_lock_manager_bind(
@@ -5135,6 +5241,18 @@ void owl_session_lock_cleanup(owl_display *display) {
 bool owl_display_is_locked(owl_display *display) {
 	if (!display) return false;
 	return display->locked;
+}
+
+int owl_get_lock_surface_count(owl_display *display) {
+	if (!display) return 0;
+	return display->lock_surface_count;
+}
+
+owl_surface *owl_get_lock_surface(owl_display *display, int index) {
+	if (!display || index < 0 || index >= display->lock_surface_count) return NULL;
+	owl_session_lock_surface *ls = display->lock_surfaces[index];
+	if (!ls) return NULL;
+	return ls->surface;
 }
 
 void owl_window_set_block_out_from(owl_window *window, owl_block_out_from mode) {

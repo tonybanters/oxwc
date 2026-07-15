@@ -822,6 +822,23 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     glUseProgram(shader_program);
     glUniform2f(uniform_screen_size, (float)output->width, (float)output->height);
 
+    if (display->locked) {
+        for (int i = 0; i < display->lock_surface_count; i++) {
+            owl_session_lock_surface *ls = display->lock_surfaces[i];
+            if (ls && ls->output == output && ls->surface && ls->surface->has_content) {
+                owl_render_surface_tree(display, ls->surface, output->x, output->y);
+            }
+        }
+    } else {
+        render_layer_surfaces(display, output, OWL_LAYER_BACKGROUND);
+        render_layer_surfaces(display, output, OWL_LAYER_BOTTOM);
+        render_windows(display, output, false);
+        render_layer_surfaces(display, output, OWL_LAYER_TOP);
+        render_windows(display, output, true);
+        render_popups(display, output);
+        render_layer_surfaces(display, output, OWL_LAYER_OVERLAY);
+    }
+
     if (display->cursor_surface && display->cursor_surface->has_content) {
         int cursor_x = (int)display->pointer_x - display->cursor_hotspot_x;
         int cursor_y = (int)display->pointer_y - display->cursor_hotspot_y;
