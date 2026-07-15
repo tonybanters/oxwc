@@ -41,6 +41,7 @@ server_protocols = [
   'wp-primary-selection-unstable-v1',
   'linux-dmabuf-unstable-v1',
   'viewporter',
+  'ext-session-lock-v1',
   'idle-inhibit-unstable-v1',
 ]
 

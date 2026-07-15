@@ -274,6 +274,12 @@ typedef struct owl_drag {
 	bool active;
 } owl_drag;
 
+typedef struct owl_session_lock {
+	owl_display *display;
+	struct wl_resource *resource;
+	bool locked;
+} owl_session_lock;
+
 typedef struct owl_idle_inhibitor {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -435,6 +441,7 @@ struct owl_display {
 	struct wl_global *viewporter_global;
 
 	struct wl_global *session_lock_manager_global;
+	owl_session_lock *session_lock;
 	int lock_surface_count;
 	bool locked;
 
@@ -568,6 +575,9 @@ void owl_dmabuf_init(owl_display *display);
 void owl_dmabuf_cleanup(owl_display *display);
 bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer);
 void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer);
+
+void owl_session_lock_init(owl_display *display);
+void owl_session_lock_cleanup(owl_display *display);
 
 void owl_vt_switch(owl_display *display, int vt);
 owl_surface *owl_surface_tree_at(

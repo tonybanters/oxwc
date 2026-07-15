@@ -32,6 +32,7 @@
 #include "wp-primary-selection-unstable-v1-protocol.h"
 #include "linux-dmabuf-unstable-v1-protocol.h"
 #include "viewporter-protocol.h"
+#include "ext-session-lock-v1-protocol.h"
 #include <drm_fourcc.h>
 
 static FILE *debug_log = NULL;
@@ -4999,6 +5000,143 @@ static void owl_viewporter_init(owl_display *display) {
 	}
 }
 
+static void session_lock_destroy_handler(struct wl_resource *resource) {
+	owl_session_lock *lock = wl_resource_get_user_data(resource);
+	if (!lock) return;
+
+	owl_display *display = lock->display;
+
+	if (display->session_lock == lock) {
+		display->session_lock = NULL;
+		display->locked = false;
+	}
+	free(lock);
+}
+
+static void session_lock_destroy(struct wl_client *client, struct wl_resource *resource) {
+	owl_session_lock *lock = wl_resource_get_user_data(resource);
+	if (lock && lock->locked) {
+		wl_resource_post_error(resource, EXT_SESSION_LOCK_V1_ERROR_INVALID_DESTROY,
+		                       "cannot destroy lock after locked event");
+		return;
+	}
+	wl_resource_destroy(resource);
+}
+
+static void session_lock_unlock_and_destroy(
+        struct wl_client *client,
+        struct wl_resource *resource
+    ) {
+	owl_session_lock *lock = wl_resource_get_user_data(resource);
+	if (!lock) return;
+
+	if (!lock->locked) {
+		wl_resource_post_error(resource, EXT_SESSION_LOCK_V1_ERROR_INVALID_UNLOCK,
+		                       "cannot unlock before locked event");
+		return;
+	}
+
+	owl_display *display = lock->display;
+	display->locked = false;
+	display->session_lock = NULL;
+
+	wl_resource_destroy(resource);
+}
+
+static const struct ext_session_lock_v1_interface session_lock_impl = {
+	.destroy = session_lock_destroy,
+	.unlock_and_destroy = session_lock_unlock_and_destroy,
+};
+
+static void session_lock_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void session_lock_manager_lock(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	if (display->session_lock) {
+		struct wl_resource *lock_resource = wl_resource_create(client,
+			&ext_session_lock_v1_interface, 1, id);
+		if (lock_resource) {
+			wl_resource_set_implementation(lock_resource, &session_lock_impl, NULL, NULL);
+			ext_session_lock_v1_send_finished(lock_resource);
+		}
+		return;
+	}
+
+	owl_session_lock *lock = calloc(1, sizeof(owl_session_lock));
+	if (!lock) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	lock->display = display;
+
+	lock->resource = wl_resource_create(client, &ext_session_lock_v1_interface, 1, id);
+	if (!lock->resource) {
+		free(lock);
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(lock->resource, &session_lock_impl, lock, session_lock_destroy_handler);
+
+	display->session_lock = lock;
+	display->locked = true;
+	lock->locked = true;
+
+	ext_session_lock_v1_send_locked(lock->resource);
+}
+
+static const struct ext_session_lock_manager_v1_interface session_lock_manager_impl = {
+	.destroy = session_lock_manager_destroy,
+};
+
+static void session_lock_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	owl_display *display = data;
+
+	struct wl_resource *resource = wl_resource_create(client,
+		&ext_session_lock_manager_v1_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(resource, &session_lock_manager_impl, display, NULL);
+}
+
+void owl_session_lock_init(owl_display *display) {
+	display->session_lock_manager_global = wl_global_create(display->wayland_display,
+		&ext_session_lock_manager_v1_interface, 1, display, session_lock_manager_bind);
+
+	if (!display->session_lock_manager_global) {
+		fprintf(stderr, "owl: failed to create session-lock global\n");
+		return;
+	}
+}
+
+void owl_session_lock_cleanup(owl_display *display) {
+	if (display->session_lock_manager_global) {
+		wl_global_destroy(display->session_lock_manager_global);
+		display->session_lock_manager_global = NULL;
+	}
+}
+
+bool owl_display_is_locked(owl_display *display) {
+	if (!display) return false;
+	return display->locked;
+}
+
 void owl_window_set_block_out_from(owl_window *window, owl_block_out_from mode) {
 	if (!window) return;
 	window->block_out_from = mode;
@@ -5084,6 +5222,7 @@ owl_display *owl_display_create(void) {
 	owl_render_init(display);
 	owl_dmabuf_init(display);
 	owl_viewporter_init(display);
+	owl_session_lock_init(display);
 	owl_idle_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -5103,6 +5242,7 @@ void owl_display_destroy(owl_display *display) {
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 	owl_idle_cleanup(display);
+	owl_session_lock_cleanup(display);
 	owl_render_cleanup(display);
 	owl_primary_selection_cleanup(display);
 	owl_screencopy_cleanup(display);
