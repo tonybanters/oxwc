@@ -503,6 +503,8 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
         return 0;
     }
 
+    owl_idle_notify_activity(display);
+
     struct libinput_event *event;
     while ((event = libinput_get_event(display->libinput)) != NULL) {
         enum libinput_event_type type = libinput_event_get_type(event);

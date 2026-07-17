@@ -292,6 +292,15 @@ typedef struct owl_session_lock_surface {
 
 #define OWL_MAX_LOCK_SURFACES 8
 
+typedef struct owl_idle_notification {
+	owl_display *display;
+	struct wl_resource *resource;
+	struct wl_event_source *timer;
+	uint32_t timeout_ms;
+	bool idled;
+	struct wl_list link;
+} owl_idle_notification;
+
 typedef struct owl_idle_inhibitor {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -604,6 +613,7 @@ bool owl_surface_accepts_input(owl_surface *surface, double x, double y);
 
 void owl_idle_init(owl_display *display);
 void owl_idle_cleanup(owl_display *display);
+void owl_idle_notify_activity(owl_display *display);
 void owl_idle_inhibitor_surface_destroyed(owl_display *display, owl_surface *surface);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 

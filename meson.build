@@ -42,6 +42,7 @@ server_protocols = [
   'linux-dmabuf-unstable-v1',
   'viewporter',
   'ext-session-lock-v1',
+  'ext-idle-notify-v1',
   'idle-inhibit-unstable-v1',
 ]
 
