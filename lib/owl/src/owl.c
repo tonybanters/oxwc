@@ -3515,6 +3515,7 @@ bool owl_output_set_mode(
 		gbm_surface_release_buffer(output->gbm_surface, output->next_bo);
 		output->next_bo = NULL;
 	}
+	output->page_flip_pending = false;
 	if (output->egl_surface) {
 		eglDestroySurface(display->egl_display, output->egl_surface);
 		output->egl_surface = NULL;
