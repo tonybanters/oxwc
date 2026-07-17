@@ -264,6 +264,22 @@ void owl_window_set_tiled(owl_window *window, bool tiled);
 void owl_window_raise(owl_window *window);
 bool owl_display_popup_at(owl_display *display, int x, int y);
 
+typedef struct owl_output_mode {
+	int width;
+	int height;
+	int refresh;
+	bool preferred;
+} owl_output_mode;
+
+owl_output_mode *owl_output_get_modes(owl_output *output, int *count);
+void owl_output_free_modes(owl_output_mode *modes);
+bool owl_output_set_mode(
+        owl_output *output,
+        int width,
+        int height,
+        int refresh
+    );
+
 owl_workspace *owl_workspace_create(owl_display *display, const char *name);
 void owl_workspace_destroy(owl_workspace *workspace);
 void owl_workspace_set_state(owl_workspace *workspace, uint32_t state);
