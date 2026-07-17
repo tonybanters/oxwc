@@ -1706,6 +1706,11 @@ bool server_dispatch(
 	case ACTION_INC_NUM_MASTER:
 		inc_num_master(server, int_arg);
 		break;
+	case ACTION_OUTPUT_POWER:
+		for (int i = 0; i < server->output_count; i++) {
+			owl_output_set_power(server->output_states[i].output, int_arg != 0);
+		}
+		break;
 	case ACTION_LUA:
 	case ACTION_NONE:
 	case ACTION_COUNT:

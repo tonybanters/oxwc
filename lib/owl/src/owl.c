@@ -3556,6 +3556,37 @@ void owl_output_set_position(owl_output *output, int x, int y) {
 	output->y = y;
 }
 
+/**
+ * dpms on/off. no rendering while off, powering on queues a frame
+ */
+void owl_output_set_power(owl_output *output, bool on) {
+	owl_display *display = output->display;
+
+	drmModeConnector *connector = drmModeGetConnector(display->drm_fd, output->drm_connector_id);
+	if (!connector) return;
+
+	for (int i = 0; i < connector->count_props; i++) {
+		drmModePropertyRes *prop = drmModeGetProperty(display->drm_fd, connector->props[i]);
+		if (!prop) continue;
+		if (strcmp(prop->name, "DPMS") == 0) {
+			drmModeConnectorSetProperty(display->drm_fd, connector->connector_id, prop->prop_id,
+			                            on ? DRM_MODE_DPMS_ON : DRM_MODE_DPMS_OFF);
+		}
+		drmModeFreeProperty(prop);
+	}
+	drmModeFreeConnector(connector);
+
+	output->powered_off = !on;
+	fprintf(stderr, "owl: output %s powered %s\n", output->name, on ? "on" : "off");
+	if (on) {
+		owl_render_frame(display, output);
+	}
+}
+
+bool owl_output_is_powered_off(owl_output *output) {
+	return output && output->powered_off;
+}
+
 typedef struct {
 	struct wl_resource *resource;
 	owl_workspace *workspace;

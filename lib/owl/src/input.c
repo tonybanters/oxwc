@@ -505,6 +505,12 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
 
     owl_idle_notify_activity(display);
 
+    for (int i = 0; i < display->output_count; i++) {
+        if (display->outputs[i] && display->outputs[i]->powered_off) {
+            owl_output_set_power(display->outputs[i], true);
+        }
+    }
+
     struct libinput_event *event;
     while ((event = libinput_get_event(display->libinput)) != NULL) {
         enum libinput_event_type type = libinput_event_get_type(event);
