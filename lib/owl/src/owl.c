@@ -3549,6 +3549,13 @@ bool owl_output_set_mode(
 	return true;
 }
 
+void owl_output_set_position(owl_output *output, int x, int y) {
+	if (!output) return;
+	if (output->x == x && output->y == y) return;
+	output->x = x;
+	output->y = y;
+}
+
 typedef struct {
 	struct wl_resource *resource;
 	owl_workspace *workspace;

@@ -279,6 +279,7 @@ bool owl_output_set_mode(
         int height,
         int refresh
     );
+void owl_output_set_position(owl_output *output, int x, int y);
 
 owl_workspace *owl_workspace_create(owl_display *display, const char *name);
 void owl_workspace_destroy(owl_workspace *workspace);
