@@ -3561,6 +3561,7 @@ void owl_output_set_position(owl_output *output, int x, int y) {
  */
 void owl_output_set_power(owl_output *output, bool on) {
 	owl_display *display = output->display;
+	if (output->powered_off == !on) return;
 
 	drmModeConnector *connector = drmModeGetConnector(display->drm_fd, output->drm_connector_id);
 	if (!connector) return;
