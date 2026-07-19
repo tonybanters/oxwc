@@ -12,6 +12,7 @@ bool server_dispatch(
         int32_t int_arg,
         const char *str_arg
     );
+dwc_layout server_current_layout(dwc_server *server);
 
 dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window);
 void toplevel_destroy(dwc_toplevel *toplevel);

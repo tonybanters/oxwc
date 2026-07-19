@@ -92,6 +92,10 @@ static dwc_tag_state *current_tag_state(dwc_server *server) {
 	return tag_state_on(server, get_active_state(server));
 }
 
+dwc_layout server_current_layout(dwc_server *server) {
+	return current_tag_state(server)->layout;
+}
+
 static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 	for (int i = 0; i < DWC_MAX_TAGS; i++) {
 		dwc_tag_state *ts = &state->tag_states[i];
@@ -832,6 +836,24 @@ static void maximize(dwc_server *server) {
 	arrange(server);
 }
 
+static void set_layout(dwc_server *server, dwc_layout layout) {
+	if (layout < 0 || layout >= DWC_LAYOUT_COUNT) return;
+	dwc_output_state *active = get_active_state(server);
+	if (!active) return;
+	for (int i = 0; i < tag_count(server); i++) {
+		if (active->tagset & (1u << i)) active->tag_states[i].layout = layout;
+	}
+	for (int i = 0; i < server->output_count; i++) {
+		server->output_states[i].scroll_offset = 0;
+		anim_stop(&server->output_states[i]);
+	}
+	arrange(server);
+}
+
+static void cycle_layout(dwc_server *server) {
+	set_layout(server, (server_current_layout(server) + 1) % DWC_LAYOUT_COUNT);
+}
+
 /**
  * grows/shrinks the master area. in scrolling it resizes the focused column
  * instead (like oxwm)
@@ -1187,6 +1209,7 @@ static void on_render_window(owl_display *display, owl_window *window, void *dat
 }
 
 static bool gestures_active(dwc_server *server) {
+	return server_current_layout(server) == DWC_LAYOUT_SCROLLING;
 }
 
 static void on_gesture_begin(owl_display *display, owl_gesture *gesture, void *data) {
@@ -1724,6 +1747,9 @@ bool server_dispatch(
 		break;
 	case ACTION_TOGGLE_FULLSCREEN:
 		toggle_fullscreen(server);
+		break;
+	case ACTION_CYCLE_LAYOUT:
+		cycle_layout(server);
 		break;
 	case ACTION_ADJUST_MASTER_FACTOR:
 		adjust_master_factor(server, int_arg);
