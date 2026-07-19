@@ -598,6 +598,25 @@ static void view_tag(dwc_server *server, int tag_idx) {
 	set_tagset(server, tag);
 }
 
+static bool tag_has_clients(dwc_server *server, int idx) {
+	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		if (t->output == server->active_output && (t->tags & (1u << idx))) return true;
+	}
+	return false;
+}
+
+static void view_relative_tag(dwc_server *server, int dir, bool nonempty) {
+	int n = tag_count(server);
+	int cur = current_tag_index(server);
+	for (int step = 1; step <= n; step++) {
+		int idx = (cur + dir * step % n + n) % n;
+		if (idx == cur) break;
+		if (nonempty && !tag_has_clients(server, idx)) continue;
+		set_tagset(server, 1u << idx);
+		return;
+	}
+}
+
 static void move_to_tag(dwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
 	dwc_toplevel *focused = get_focused(server);
@@ -1759,6 +1778,18 @@ bool server_dispatch(
 		break;
 	case ACTION_TOGGLE_GAPS:
 		toggle_gaps(server);
+		break;
+	case ACTION_VIEW_NEXT_TAG:
+		view_relative_tag(server, 1, false);
+		break;
+	case ACTION_VIEW_PREV_TAG:
+		view_relative_tag(server, -1, false);
+		break;
+	case ACTION_VIEW_NEXT_NONEMPTY:
+		view_relative_tag(server, 1, true);
+		break;
+	case ACTION_VIEW_PREV_NONEMPTY:
+		view_relative_tag(server, -1, true);
 		break;
 	case ACTION_OUTPUT_POWER:
 		for (int i = 0; i < server->output_count; i++) {
