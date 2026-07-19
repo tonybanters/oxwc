@@ -105,6 +105,22 @@ static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 	}
 }
 
+static void gaps_for(
+        dwc_server *server,
+        int tiled_count,
+        int *inner,
+        int *outer
+    ) {
+	*inner = server->config.gap_inner;
+	*outer = server->config.gap_outer;
+	if (!server->gaps_enabled || (server->config.smart_gaps && tiled_count <= 1)) {
+		*inner = 0;
+		*outer = 0;
+	}
+	if (*inner < 0) *inner = 0;
+	if (*outer < 0) *outer = 0;
+}
+
 #define SPRING_STIFFNESS 800.0
 #define SPRING_DAMPING_RATIO 1.0
 #define SPRING_EPSILON 0.5
@@ -274,6 +290,7 @@ static void arrange_scroll(
         bool adjust_scroll
     ) {
 	int gap_inner, gap_outer;
+	gaps_for(server, n, &gap_inner, &gap_outer);
 	dwc_toplevel *t;
 
 	int win_height = area.h - 2 * gap_outer;
@@ -348,6 +365,7 @@ static void arrange_tile(
         int n
     ) {
 	int gap_inner, gap_outer;
+	gaps_for(server, n, &gap_inner, &gap_outer);
 	dwc_tag_state *ts = tag_state_on(server, state);
 	state->scroll_offset = 0;
 
@@ -847,6 +865,11 @@ static void inc_num_master(dwc_server *server, int delta) {
 	arrange(server);
 }
 
+static void toggle_gaps(dwc_server *server) {
+	server->gaps_enabled = !server->gaps_enabled;
+	arrange(server);
+}
+
 static void place_floating(dwc_server *server, dwc_toplevel *t, rect area) {
 	int w = t->float_w;
 	int h = t->float_h;
@@ -1190,6 +1213,7 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 		rect area = get_usable_area(server, state->output);
 		int n = count_tiled_on(server, state->output);
 		int gap_inner, gap_outer;
+		gaps_for(server, n, &gap_inner, &gap_outer);
 
 		int total_width = gap_outer;
 		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
@@ -1269,6 +1293,7 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 		rect area = get_usable_area(server, state->output);
 		int n = count_tiled_on(server, state->output);
 		int gap_inner, gap_outer;
+		gaps_for(server, n, &gap_inner, &gap_outer);
 		double velocity = calculate_gesture_velocity(state);
 
 		double decel = 1000.0 * log(DECELERATION_TOUCHPAD);
@@ -1705,6 +1730,9 @@ bool server_dispatch(
 		break;
 	case ACTION_INC_NUM_MASTER:
 		inc_num_master(server, int_arg);
+		break;
+	case ACTION_TOGGLE_GAPS:
+		toggle_gaps(server);
 		break;
 	case ACTION_OUTPUT_POWER:
 		for (int i = 0; i < server->output_count; i++) {
