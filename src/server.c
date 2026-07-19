@@ -967,6 +967,20 @@ static void togglefloating(dwc_server *server) {
 	arrange(server);
 }
 
+static dwc_window_rule *find_window_rule(dwc_server *server, owl_window *window) {
+	for (int i = 0; i < server->config.window_rule_count; i++) {
+		dwc_window_rule *rule = &server->config.window_rules[i];
+		if (rule->app_id && (!window->app_id || strcmp(window->app_id, rule->app_id) != 0))
+			continue;
+		if (rule->title && (!window->title || strcmp(window->title, rule->title) != 0))
+			continue;
+		if (!rule->app_id && !rule->title)
+			continue;
+		return rule;
+	}
+	return NULL;
+}
+
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = toplevel_create(server, window);
@@ -974,15 +988,42 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 
 	window->user_data = toplevel;
 
+	dwc_window_rule *rule = find_window_rule(server, window);
+	if (rule) {
+		if (rule->tag >= 1 && rule->tag <= tag_count(server)) toplevel->tags = 1u << (rule->tag - 1);
+		if (rule->floating) set_floating(server, toplevel, true);
+		if (rule->width > 0.0f) {
+			if (rule->width <= 1.0f) {
+				toplevel->width.type = DWC_WIDTH_PROPORTION;
+				toplevel->width.value = rule->width;
+			} else {
+				toplevel->width.type = DWC_WIDTH_FIXED;
+				toplevel->width.value = rule->width;
+			}
+			toplevel->preset_index = -1;
+		}
+		if (rule->focus && !is_visible(toplevel)) {
+			set_output_tagset(server, get_output_state(server, toplevel->output), toplevel->tags);
+		}
+	}
+
 	if (is_visible(toplevel)) {
 		toplevel_focus(toplevel);
 	}
 	arrange(server);
 	update_workspace_clients(server);
+
+	if (rule && rule->fullscreen) {
+		owl_window_set_fullscreen(window, true);
+	}
 }
 
 static void on_window_map(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
+	dwc_window_rule *rule = find_window_rule(server, window);
+	if (rule && rule->block_screen_capture) {
+		owl_window_set_block_out_from(window, OWL_BLOCK_OUT_SCREEN_CAPTURE);
+	}
 	update_workspace_clients(server);
 }
 

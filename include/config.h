@@ -7,6 +7,8 @@
 #include <owl/owl.h>
 
 typedef struct dwc_server dwc_server;
+
+#define DWC_MAX_WINDOW_RULES 64
 #define DWC_MAX_TAGS 12
 
 typedef enum {
@@ -66,6 +68,17 @@ typedef enum {
 } dwc_float_position;
 
 typedef struct {
+	char *app_id;
+	char *title;
+	bool block_screen_capture;
+	bool floating;
+	bool fullscreen;
+	bool focus;
+	int tag;
+	float width;
+} dwc_window_rule;
+
+typedef struct {
 	int gap_inner;
 	int gap_outer;
 	bool smart_gaps;
@@ -94,6 +107,9 @@ typedef struct {
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
+
+	dwc_window_rule window_rules[DWC_MAX_WINDOW_RULES];
+	int window_rule_count;
 } dwc_config;
 
 #endif
