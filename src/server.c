@@ -493,6 +493,8 @@ static void set_child_env(dwc_server *server) {
 	setenv("TERM", "xterm-256color", 1);
 	setenv("COLORTERM", "truecolor", 1);
 	if (server->ipc_path) setenv("DWC_SOCKET", server->ipc_path, 1);
+	const char *x11 = owl_display_get_x11_display(server->display);
+	if (x11) setenv("DISPLAY", x11, 1);
 }
 
 static void spawn_cmd(dwc_server *server, const char *cmd) {

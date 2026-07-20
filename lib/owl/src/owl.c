@@ -5502,6 +5502,7 @@ owl_display *owl_display_create(void) {
 	owl_viewporter_init(display);
 	owl_session_lock_init(display);
 	owl_idle_init(display);
+	owl_xwayland_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
 
@@ -5519,6 +5520,8 @@ void owl_display_destroy(owl_display *display) {
 	}
 
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
+
+	owl_xwayland_cleanup(display);
 	owl_idle_cleanup(display);
 	owl_session_lock_cleanup(display);
 	owl_render_cleanup(display);

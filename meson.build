@@ -29,6 +29,8 @@ glesv2 = dependency('glesv2')
 libinput = dependency('libinput')
 libudev = dependency('libudev')
 libseat = dependency('libseat')
+xcb = dependency('xcb')
+xcb_composite = dependency('xcb-composite')
 libm = cc.find_library('m', required: false)
 
 server_protocols = [
@@ -72,12 +74,13 @@ owl = static_library(
     'lib/owl/src/input.c',
     'lib/owl/src/session.c',
     'lib/owl/src/idle.c',
+    'lib/owl/src/xwayland.c',
   ),
   server_proto_src,
   include_directories: owl_inc,
   dependencies: [
     wayland_server, xkbcommon, libdrm, gbm, egl, glesv2,
-    libinput, libudev, libseat, libm,
+    libinput, libudev, libseat, xcb, xcb_composite, libm,
   ],
 )
 owl_dep = declare_dependency(link_with: owl, include_directories: owl_inc)

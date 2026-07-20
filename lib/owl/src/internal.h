@@ -308,6 +308,8 @@ typedef struct owl_idle_inhibitor {
 	struct wl_list link;
 } owl_idle_inhibitor;
 
+typedef struct owl_xwayland owl_xwayland;
+
 typedef struct owl_data_device {
 	owl_display *display;
 	struct wl_resource *resource;
@@ -429,6 +431,8 @@ struct owl_display {
 	struct wl_global *foreign_manager_global;
 	struct wl_list foreign_managers;
 	struct wl_list foreign_handles;
+
+	owl_xwayland *xwayland;
 
 	struct udev_monitor *drm_monitor;
 	struct wl_event_source *drm_monitor_source;
@@ -616,6 +620,9 @@ void owl_idle_cleanup(owl_display *display);
 void owl_idle_notify_activity(owl_display *display);
 void owl_idle_inhibitor_surface_destroyed(owl_display *display, owl_surface *surface);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
+
+bool owl_xwayland_init(owl_display *display);
+void owl_xwayland_cleanup(owl_display *display);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);
