@@ -17,6 +17,39 @@
 
 #define XWAYLAND_MAX_DISPLAY 32
 
+enum atom_index {
+	ATOM_WL_SURFACE_ID,
+	ATOM_WM_PROTOCOLS,
+	ATOM_WM_DELETE_WINDOW,
+	ATOM_WM_TAKE_FOCUS,
+	ATOM_WM_STATE,
+	ATOM_WM_S0,
+	ATOM_NET_SUPPORTED,
+	ATOM_NET_SUPPORTING_WM_CHECK,
+	ATOM_NET_WM_NAME,
+	ATOM_NET_ACTIVE_WINDOW,
+	ATOM_NET_WM_STATE,
+	ATOM_NET_WM_STATE_FULLSCREEN,
+	ATOM_UTF8_STRING,
+	ATOM_COUNT,
+};
+
+static const char *atom_names[ATOM_COUNT] = {
+	"WL_SURFACE_ID",
+	"WM_PROTOCOLS",
+	"WM_DELETE_WINDOW",
+	"WM_TAKE_FOCUS",
+	"WM_STATE",
+	"WM_S0",
+	"_NET_SUPPORTED",
+	"_NET_SUPPORTING_WM_CHECK",
+	"_NET_WM_NAME",
+	"_NET_ACTIVE_WINDOW",
+	"_NET_WM_STATE",
+	"_NET_WM_STATE_FULLSCREEN",
+	"UTF8_STRING",
+};
+
 struct owl_xwayland {
 	owl_display *display;
 	pid_t pid;
@@ -27,10 +60,109 @@ struct owl_xwayland {
 	struct wl_client *client;
 	struct wl_listener client_destroy_listener;
 	struct wl_event_source *displayfd_source;
+	struct wl_event_source *xcb_source;
 	struct wl_event_source *sigchld_source;
+	xcb_connection_t *xcb;
+	xcb_window_t root;
+	xcb_window_t wm_window;
+	xcb_atom_t atoms[ATOM_COUNT];
 	struct wl_list xwindows;
 	bool ready;
 };
+
+static int handle_xcb_event(int fd, uint32_t mask, void *data) {
+	owl_xwayland *xwayland = data;
+
+	if (xcb_connection_has_error(xwayland->xcb)) {
+		fprintf(stderr, "owl: xwayland connection error\n");
+		wl_event_source_remove(xwayland->xcb_source);
+		xwayland->xcb_source = NULL;
+		return 0;
+	}
+
+	xcb_generic_event_t *event;
+	while ((event = xcb_poll_for_event(xwayland->xcb)) != NULL) {
+		switch (event->response_type & 0x7f) {
+		default:
+			break;
+		}
+		free(event);
+	}
+
+	xcb_flush(xwayland->xcb);
+	return 0;
+}
+
+static bool xwm_start(owl_xwayland *xwayland) {
+	xwayland->xcb = xcb_connect_to_fd(xwayland->wm_fd, NULL);
+	if (!xwayland->xcb || xcb_connection_has_error(xwayland->xcb)) {
+		fprintf(stderr, "owl: failed to connect to xwayland wm fd\n");
+		return false;
+	}
+
+	const xcb_setup_t *setup = xcb_get_setup(xwayland->xcb);
+	xcb_screen_iterator_t iterator = xcb_setup_roots_iterator(setup);
+	xwayland->root = iterator.data->root;
+
+	xcb_intern_atom_cookie_t cookies[ATOM_COUNT];
+	for (int i = 0; i < ATOM_COUNT; i++) {
+		cookies[i] = xcb_intern_atom(xwayland->xcb, 0,
+			strlen(atom_names[i]), atom_names[i]);
+	}
+	for (int i = 0; i < ATOM_COUNT; i++) {
+		xcb_intern_atom_reply_t *reply = xcb_intern_atom_reply(xwayland->xcb,
+			cookies[i], NULL);
+		if (reply) {
+			xwayland->atoms[i] = reply->atom;
+			free(reply);
+		}
+	}
+
+	uint32_t mask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT |
+	                XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY |
+	                XCB_EVENT_MASK_PROPERTY_CHANGE;
+	xcb_change_window_attributes(xwayland->xcb, xwayland->root, XCB_CW_EVENT_MASK, &mask);
+
+	xcb_composite_redirect_subwindows(xwayland->xcb, xwayland->root,
+	                                  XCB_COMPOSITE_REDIRECT_MANUAL);
+
+	xwayland->wm_window = xcb_generate_id(xwayland->xcb);
+	xcb_create_window(xwayland->xcb, XCB_COPY_FROM_PARENT, xwayland->wm_window,
+	                  xwayland->root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
+	                  iterator.data->root_visual, 0, NULL);
+
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->wm_window,
+	                    xwayland->atoms[ATOM_NET_WM_NAME],
+	                    xwayland->atoms[ATOM_UTF8_STRING], 8, 3, "owl");
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->wm_window,
+	                    xwayland->atoms[ATOM_NET_SUPPORTING_WM_CHECK],
+	                    XCB_ATOM_WINDOW, 32, 1, &xwayland->wm_window);
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->root,
+	                    xwayland->atoms[ATOM_NET_SUPPORTING_WM_CHECK],
+	                    XCB_ATOM_WINDOW, 32, 1, &xwayland->wm_window);
+
+	xcb_atom_t supported[3] = {
+		xwayland->atoms[ATOM_NET_WM_STATE],
+		xwayland->atoms[ATOM_NET_WM_STATE_FULLSCREEN],
+		xwayland->atoms[ATOM_NET_ACTIVE_WINDOW],
+	};
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->root,
+	                    xwayland->atoms[ATOM_NET_SUPPORTED], XCB_ATOM_ATOM, 32, 3, supported);
+
+	xcb_set_selection_owner(xwayland->xcb, xwayland->wm_window,
+	                        xwayland->atoms[ATOM_WM_S0], XCB_CURRENT_TIME);
+
+	xcb_flush(xwayland->xcb);
+
+	xwayland->xcb_source = wl_event_loop_add_fd(xwayland->display->event_loop,
+		xcb_get_file_descriptor(xwayland->xcb), WL_EVENT_READABLE,
+		handle_xcb_event, xwayland);
+
+	xwayland->ready = true;
+	xcb_flush(xwayland->xcb);
+	fprintf(stderr, "owl: xwayland ready on %s\n", xwayland->display_name);
+	return true;
+}
 
 static int handle_displayfd(int fd, uint32_t mask, void *data) {
 	owl_xwayland *xwayland = data;
@@ -39,6 +171,8 @@ static int handle_displayfd(int fd, uint32_t mask, void *data) {
 	ssize_t bytes = read(fd, buffer, sizeof(buffer) - 1);
 	if (bytes <= 0) {
 		fprintf(stderr, "owl: xwayland failed to start\n");
+	} else {
+		xwm_start(xwayland);
 	}
 
 	wl_event_source_remove(xwayland->displayfd_source);
@@ -57,6 +191,10 @@ static int handle_sigchld(int signal_number, void *data) {
 		if (xwayland && pid == xwayland->pid) {
 			fprintf(stderr, "owl: xwayland exited\n");
 			xwayland->pid = -1;
+			if (xwayland->xcb_source) {
+				wl_event_source_remove(xwayland->xcb_source);
+				xwayland->xcb_source = NULL;
+			}
 			xwayland->ready = false;
 		}
 	}
@@ -206,8 +344,12 @@ bool owl_xwayland_init(owl_display *display) {
 void owl_xwayland_cleanup(owl_display *display) {
 	owl_xwayland *xwayland = display->xwayland;
 	if (!xwayland) return;
+
+	if (xwayland->xcb_source) wl_event_source_remove(xwayland->xcb_source);
 	if (xwayland->displayfd_source) wl_event_source_remove(xwayland->displayfd_source);
 	if (xwayland->sigchld_source) wl_event_source_remove(xwayland->sigchld_source);
+	if (xwayland->xcb) xcb_disconnect(xwayland->xcb);
+	else if (xwayland->wm_fd >= 0) close(xwayland->wm_fd);
 	if (xwayland->displayfd >= 0) close(xwayland->displayfd);
 
 	if (xwayland->pid > 0) {
