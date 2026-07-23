@@ -50,6 +50,17 @@ static const char *atom_names[ATOM_COUNT] = {
 	"UTF8_STRING",
 };
 
+typedef struct owl_xwindow {
+	owl_xwayland *xwayland;
+	uint32_t id;
+	int x, y, width, height;
+	bool override_redirect;
+	bool x_mapped;
+	uint32_t surface_id;
+	owl_window *window;
+	struct wl_list link;
+} owl_xwindow;
+
 struct owl_xwayland {
 	owl_display *display;
 	pid_t pid;
@@ -70,6 +81,65 @@ struct owl_xwayland {
 	bool ready;
 };
 
+static owl_xwindow *xwindow_find(owl_xwayland *xwayland, uint32_t id) {
+	owl_xwindow *xwindow;
+	wl_list_for_each(xwindow, &xwayland->xwindows, link) {
+		if (xwindow->id == id) return xwindow;
+	}
+	return NULL;
+}
+
+static void xwindow_remove_owl_window(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	owl_window *window = xwindow->window;
+	if (!window) return;
+
+	owl_display *display = xwayland->display;
+	xwindow->window = NULL;
+
+	if (window->mapped) {
+		window->mapped = false;
+		if (!window->override_redirect) {
+			owl_invoke_window_callback(display, OWL_WINDOW_EVENT_DESTROY, window);
+		}
+	}
+
+	wl_list_remove(&window->link);
+	display->window_count--;
+
+	free(window->title);
+	free(window->app_id);
+	free(window);
+
+	owl_display_request_frame(display);
+}
+
+static void handle_create_notify(owl_xwayland *xwayland, xcb_create_notify_event_t *event) {
+
+	owl_xwindow *xwindow = calloc(1, sizeof(owl_xwindow));
+	if (!xwindow) return;
+
+	xwindow->xwayland = xwayland;
+	xwindow->id = event->window;
+	xwindow->x = event->x;
+	xwindow->y = event->y;
+	xwindow->width = event->width;
+	xwindow->height = event->height;
+	xwindow->override_redirect = event->override_redirect;
+	wl_list_insert(&xwayland->xwindows, &xwindow->link);
+
+	uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
+	xcb_change_window_attributes(xwayland->xcb, xwindow->id, XCB_CW_EVENT_MASK, &mask);
+}
+
+static void handle_destroy_notify(owl_xwayland *xwayland, xcb_destroy_notify_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+	if (!xwindow) return;
+
+	xwindow_remove_owl_window(xwayland, xwindow);
+	wl_list_remove(&xwindow->link);
+	free(xwindow);
+}
+
 static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 	owl_xwayland *xwayland = data;
 
@@ -83,6 +153,12 @@ static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 	xcb_generic_event_t *event;
 	while ((event = xcb_poll_for_event(xwayland->xcb)) != NULL) {
 		switch (event->response_type & 0x7f) {
+		case XCB_CREATE_NOTIFY:
+			handle_create_notify(xwayland, (xcb_create_notify_event_t *)event);
+			break;
+		case XCB_DESTROY_NOTIFY:
+			handle_destroy_notify(xwayland, (xcb_destroy_notify_event_t *)event);
+			break;
 		default:
 			break;
 		}
@@ -344,6 +420,13 @@ bool owl_xwayland_init(owl_display *display) {
 void owl_xwayland_cleanup(owl_display *display) {
 	owl_xwayland *xwayland = display->xwayland;
 	if (!xwayland) return;
+
+	owl_xwindow *xwindow, *tmp;
+	wl_list_for_each_safe(xwindow, tmp, &xwayland->xwindows, link) {
+		xwindow_remove_owl_window(xwayland, xwindow);
+		wl_list_remove(&xwindow->link);
+		free(xwindow);
+	}
 
 	if (xwayland->xcb_source) wl_event_source_remove(xwayland->xcb_source);
 	if (xwayland->displayfd_source) wl_event_source_remove(xwayland->displayfd_source);
