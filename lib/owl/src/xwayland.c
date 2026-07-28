@@ -150,6 +150,7 @@ static void xwindow_pair(owl_xwayland *xwayland, owl_xwindow *xwindow, owl_surfa
 void owl_xwayland_surface_committed(owl_display *display, owl_surface *surface) {
 	owl_xwayland *xwayland = display->xwayland;
 	if (!xwayland || !xwayland->ready || !xwayland->client) return;
+	if (wl_resource_get_client(surface->resource) != xwayland->client) return;
 
 	uint32_t resource_id = wl_resource_get_id(surface->resource);
 
