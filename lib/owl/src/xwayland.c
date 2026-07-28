@@ -114,6 +114,7 @@ static void xwindow_remove_owl_window(owl_xwayland *xwayland, owl_xwindow *xwind
 }
 
 static void handle_create_notify(owl_xwayland *xwayland, xcb_create_notify_event_t *event) {
+	if (event->window == xwayland->wm_window) return;
 
 	owl_xwindow *xwindow = calloc(1, sizeof(owl_xwindow));
 	if (!xwindow) return;
