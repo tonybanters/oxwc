@@ -623,6 +623,8 @@ void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_xwayland_init(owl_display *display);
 void owl_xwayland_cleanup(owl_display *display);
+void owl_xwayland_surface_committed(owl_display *display, owl_surface *surface);
+void owl_xwayland_surface_destroyed(owl_display *display, owl_surface *surface);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);

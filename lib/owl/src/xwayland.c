@@ -113,6 +113,79 @@ static void xwindow_remove_owl_window(owl_xwayland *xwayland, owl_xwindow *xwind
 	owl_display_request_frame(display);
 }
 
+/**
+ * games set the fullscreen state on the window before mapping it, so it is
+ * read here and applied as soon as the window exists
+ */
+static void xwindow_try_map(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	owl_window *window = xwindow->window;
+	if (!window || !xwindow->x_mapped || window->mapped) return;
+
+	owl_window_map(window);
+}
+
+static void xwindow_pair(owl_xwayland *xwayland, owl_xwindow *xwindow, owl_surface *surface) {
+	owl_display *display = xwayland->display;
+
+	owl_window *window = calloc(1, sizeof(owl_window));
+	if (!window) return;
+
+	window->display = display;
+	window->surface = surface;
+	window->xwayland = true;
+	window->override_redirect = xwindow->override_redirect;
+	window->x11_id = xwindow->id;
+	window->x = xwindow->x;
+	window->y = xwindow->y;
+	window->width = xwindow->width;
+	window->height = xwindow->height;
+
+	wl_list_insert(&display->windows, &window->link);
+	display->window_count++;
+
+	xwindow->window = window;
+	xwindow_try_map(xwayland, xwindow);
+}
+
+void owl_xwayland_surface_committed(owl_display *display, owl_surface *surface) {
+	owl_xwayland *xwayland = display->xwayland;
+	if (!xwayland || !xwayland->ready || !xwayland->client) return;
+
+	uint32_t resource_id = wl_resource_get_id(surface->resource);
+
+	owl_xwindow *xwindow;
+	wl_list_for_each(xwindow, &xwayland->xwindows, link) {
+		if (xwindow->surface_id != resource_id) continue;
+		if (!xwindow->window) {
+			xwindow_pair(xwayland, xwindow, surface);
+		} else {
+			xwindow_try_map(xwayland, xwindow);
+		}
+		return;
+	}
+
+	static int unmatched_logged = 0;
+	if (unmatched_logged < 20) {
+		unmatched_logged++;
+		fprintf(stderr, "owl: xwayland surface %u committed, no matching x11 window\n",
+		        resource_id);
+	}
+}
+
+void owl_xwayland_surface_destroyed(owl_display *display, owl_surface *surface) {
+	owl_xwayland *xwayland = display->xwayland;
+	if (!xwayland) return;
+
+	owl_xwindow *xwindow;
+	wl_list_for_each(xwindow, &xwayland->xwindows, link) {
+		if (xwindow->window && xwindow->window->surface == surface) {
+			xwindow_remove_owl_window(xwayland, xwindow);
+			xwindow->surface_id = 0;
+			return;
+		}
+	}
+}
+
 static void handle_create_notify(owl_xwayland *xwayland, xcb_create_notify_event_t *event) {
 	if (event->window == xwayland->wm_window) return;
 
@@ -141,6 +214,84 @@ static void handle_destroy_notify(owl_xwayland *xwayland, xcb_destroy_notify_eve
 	free(xwindow);
 }
 
+static void handle_map_request(owl_xwayland *xwayland, xcb_map_request_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+
+	xcb_map_window(xwayland->xcb, event->window);
+
+	if (xwindow) {
+		uint32_t state[2] = { 1, XCB_WINDOW_NONE };
+		xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwindow->id,
+		                    xwayland->atoms[ATOM_WM_STATE], xwayland->atoms[ATOM_WM_STATE],
+		                    32, 2, state);
+	}
+	xcb_flush(xwayland->xcb);
+}
+
+static void handle_map_notify(owl_xwayland *xwayland, xcb_map_notify_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+	if (!xwindow) return;
+
+	xwindow->x_mapped = true;
+	xwindow->override_redirect = event->override_redirect;
+	if (xwindow->window) {
+		xwindow->window->override_redirect = event->override_redirect;
+	}
+	xwindow_try_map(xwayland, xwindow);
+}
+
+static void handle_unmap_notify(owl_xwayland *xwayland, xcb_unmap_notify_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+	if (!xwindow) return;
+
+	xwindow->x_mapped = false;
+	xwindow_remove_owl_window(xwayland, xwindow);
+}
+
+static void handle_client_message(owl_xwayland *xwayland, xcb_client_message_event_t *event) {
+	if (event->type == xwayland->atoms[ATOM_WL_SURFACE_ID]) {
+		owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+		if (!xwindow) {
+			fprintf(stderr, "owl: WL_SURFACE_ID for unknown x11 window %u\n", event->window);
+			return;
+		}
+
+		xwindow->surface_id = event->data.data32[0];
+
+		struct wl_resource *resource = wl_client_get_object(xwayland->client,
+			xwindow->surface_id);
+		if (resource) {
+			owl_surface *surface = owl_surface_from_resource(resource);
+			if (surface && !xwindow->window) {
+				xwindow_pair(xwayland, xwindow, surface);
+			}
+		}
+		return;
+	}
+
+	if (event->type == xwayland->atoms[ATOM_NET_WM_STATE]) {
+		owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+		if (!xwindow || !xwindow->window || !xwindow->window->mapped) return;
+		xcb_atom_t fullscreen = xwayland->atoms[ATOM_NET_WM_STATE_FULLSCREEN];
+		if (event->data.data32[1] != fullscreen && event->data.data32[2] != fullscreen) return;
+
+		uint32_t action = event->data.data32[0];
+		bool wanted = action == 2 ? !xwindow->window->fullscreen : action == 1;
+		if (wanted != xwindow->window->fullscreen) {
+			owl_window_set_fullscreen(xwindow->window, wanted);
+		}
+		return;
+	}
+
+	if (event->type == xwayland->atoms[ATOM_NET_ACTIVE_WINDOW]) {
+		owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+		if (xwindow && xwindow->window && xwindow->window->mapped) {
+			owl_invoke_window_callback(xwayland->display,
+				OWL_WINDOW_EVENT_ACTIVATE_REQUEST, xwindow->window);
+		}
+	}
+}
+
 static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 	owl_xwayland *xwayland = data;
 
@@ -159,6 +310,18 @@ static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 			break;
 		case XCB_DESTROY_NOTIFY:
 			handle_destroy_notify(xwayland, (xcb_destroy_notify_event_t *)event);
+			break;
+		case XCB_MAP_REQUEST:
+			handle_map_request(xwayland, (xcb_map_request_event_t *)event);
+			break;
+		case XCB_MAP_NOTIFY:
+			handle_map_notify(xwayland, (xcb_map_notify_event_t *)event);
+			break;
+		case XCB_UNMAP_NOTIFY:
+			handle_unmap_notify(xwayland, (xcb_unmap_notify_event_t *)event);
+			break;
+		case XCB_CLIENT_MESSAGE:
+			handle_client_message(xwayland, (xcb_client_message_event_t *)event);
 			break;
 		default:
 			break;

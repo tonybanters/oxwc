@@ -491,6 +491,8 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 
 	owl_display *display = surface->display;
 	if (surface->subsurface_resource) wl_resource_set_user_data(surface->subsurface_resource, NULL);
+
+	owl_xwayland_surface_destroyed(display, surface);
 	owl_idle_inhibitor_surface_destroyed(display, surface);
 
 	if (surface->parent) {
@@ -778,6 +780,8 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 
 		owl_render_upload_texture(surface->display, surface);
 		surface->has_content = true;
+
+		owl_xwayland_surface_committed(surface->display, surface);
 
 		owl_window *window = find_window_for_surface(surface->display, surface);
 		if (window && window->xdg_toplevel_resource && !window->mapped) {
