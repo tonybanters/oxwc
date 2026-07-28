@@ -113,6 +113,60 @@ static void xwindow_remove_owl_window(owl_xwayland *xwayland, owl_xwindow *xwind
 	owl_display_request_frame(display);
 }
 
+static char *read_string_property(
+        owl_xwayland *xwayland,
+        xcb_window_t window,
+        xcb_atom_t property,
+        xcb_atom_t type
+    ) {
+	xcb_get_property_cookie_t cookie = xcb_get_property(xwayland->xcb, 0, window,
+		property, type, 0, 2048);
+	xcb_get_property_reply_t *reply = xcb_get_property_reply(xwayland->xcb, cookie, NULL);
+	if (!reply) return NULL;
+
+	int length = xcb_get_property_value_length(reply);
+	if (length <= 0) {
+		free(reply);
+		return NULL;
+	}
+
+	char *value = malloc(length + 1);
+	if (value) {
+		memcpy(value, xcb_get_property_value(reply), length);
+		value[length] = '\0';
+	}
+	free(reply);
+	return value;
+}
+
+static void xwindow_update_title(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	if (!xwindow->window) return;
+
+	char *title = read_string_property(xwayland, xwindow->id,
+		xwayland->atoms[ATOM_NET_WM_NAME], xwayland->atoms[ATOM_UTF8_STRING]);
+	if (!title) {
+		title = read_string_property(xwayland, xwindow->id,
+			XCB_ATOM_WM_NAME, XCB_ATOM_STRING);
+	}
+
+	free(xwindow->window->title);
+	xwindow->window->title = title;
+	owl_invoke_window_callback(xwayland->display, OWL_WINDOW_EVENT_TITLE_CHANGE,
+	                           xwindow->window);
+}
+
+static void xwindow_update_class(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	if (!xwindow->window) return;
+
+	char *wm_class = read_string_property(xwayland, xwindow->id,
+		XCB_ATOM_WM_CLASS, XCB_ATOM_STRING);
+	if (!wm_class) return;
+
+	free(xwindow->window->app_id);
+	xwindow->window->app_id = strdup(wm_class);
+	free(wm_class);
+}
+
 /**
  * games set the fullscreen state on the window before mapping it, so it is
  * read here and applied as soon as the window exists
@@ -144,6 +198,9 @@ static void xwindow_pair(owl_xwayland *xwayland, owl_xwindow *xwindow, owl_surfa
 	display->window_count++;
 
 	xwindow->window = window;
+
+	xwindow_update_title(xwayland, xwindow);
+	xwindow_update_class(xwayland, xwindow);
 	xwindow_try_map(xwayland, xwindow);
 }
 
@@ -293,6 +350,17 @@ static void handle_client_message(owl_xwayland *xwayland, xcb_client_message_eve
 	}
 }
 
+static void handle_property_notify(owl_xwayland *xwayland, xcb_property_notify_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+	if (!xwindow || !xwindow->window) return;
+
+	if (event->atom == xwayland->atoms[ATOM_NET_WM_NAME] || event->atom == XCB_ATOM_WM_NAME) {
+		xwindow_update_title(xwayland, xwindow);
+	} else if (event->atom == XCB_ATOM_WM_CLASS) {
+		xwindow_update_class(xwayland, xwindow);
+	}
+}
+
 static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 	owl_xwayland *xwayland = data;
 
@@ -323,6 +391,9 @@ static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 			break;
 		case XCB_CLIENT_MESSAGE:
 			handle_client_message(xwayland, (xcb_client_message_event_t *)event);
+			break;
+		case XCB_PROPERTY_NOTIFY:
+			handle_property_notify(xwayland, (xcb_property_notify_event_t *)event);
 			break;
 		default:
 			break;
