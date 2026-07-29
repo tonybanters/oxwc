@@ -197,6 +197,7 @@ static bool xwindow_supports_protocol(
 static void xwindow_try_map(owl_xwayland *xwayland, owl_xwindow *xwindow) {
 	owl_window *window = xwindow->window;
 	if (!window || !xwindow->x_mapped || window->mapped) return;
+	if (!window->surface || !window->surface->has_content) return;
 
 	owl_window_map(window);
 }
