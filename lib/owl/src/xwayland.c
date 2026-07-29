@@ -244,6 +244,80 @@ void owl_xwayland_surface_destroyed(owl_display *display, owl_surface *surface) 
 	}
 }
 
+/**
+ * icccm 4.1.5, tell the client where it really is when it didn't get what it
+ * asked for. without this wine clips the cursor to the wrong monitor
+ */
+static void send_configure_notify(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	xcb_configure_notify_event_t notify = {
+		.response_type = XCB_CONFIGURE_NOTIFY,
+		.event = xwindow->id,
+		.window = xwindow->id,
+		.above_sibling = XCB_NONE,
+		.x = (int16_t)xwindow->x,
+		.y = (int16_t)xwindow->y,
+		.width = (uint16_t)xwindow->width,
+		.height = (uint16_t)xwindow->height,
+		.border_width = 0,
+		.override_redirect = 0,
+	};
+	xcb_send_event(xwayland->xcb, 0, xwindow->id, XCB_EVENT_MASK_STRUCTURE_NOTIFY,
+		(const char *)&notify);
+}
+
+static bool rect_on_any_output(
+        owl_display *display,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *output = display->outputs[i];
+		if (x < output->x + output->width && x + width > output->x &&
+		    y < output->y + output->height && y + height > output->y) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * windows on a hidden tag are parked off screen and the x client is not told.
+ * wine unmaps a window it thinks left the screen
+ */
+void owl_xwayland_window_configure(
+        owl_window *window,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+	owl_xwayland *xwayland = window->display->xwayland;
+	if (!xwayland || !xwayland->xcb) return;
+
+	owl_xwindow *xwindow = xwindow_find(xwayland, window->x11_id);
+	if (!xwindow) return;
+	int new_width = width > 0 ? width : xwindow->width;
+	int new_height = height > 0 ? height : xwindow->height;
+	if (!rect_on_any_output(window->display, x, y, new_width, new_height)) return;
+
+	xwindow->x = x;
+	xwindow->y = y;
+	xwindow->width = new_width;
+	xwindow->height = new_height;
+
+	uint32_t values[4] = {
+		(uint32_t)xwindow->x, (uint32_t)xwindow->y,
+		(uint32_t)xwindow->width, (uint32_t)xwindow->height,
+	};
+	xcb_configure_window(xwayland->xcb, xwindow->id,
+		XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+		XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, values);
+	send_configure_notify(xwayland, xwindow);
+	xcb_flush(xwayland->xcb);
+}
+
 static void handle_create_notify(owl_xwayland *xwayland, xcb_create_notify_event_t *event) {
 	if (event->window == xwayland->wm_window) return;
 
@@ -304,6 +378,74 @@ static void handle_unmap_notify(owl_xwayland *xwayland, xcb_unmap_notify_event_t
 
 	xwindow->x_mapped = false;
 	xwindow_remove_owl_window(xwayland, xwindow);
+}
+
+static void handle_configure_request(owl_xwayland *xwayland, xcb_configure_request_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+
+	if (xwindow && xwindow->window && xwindow->window->mapped &&
+	    !xwindow->window->override_redirect) {
+		uint32_t values[4] = {
+			(uint32_t)xwindow->x, (uint32_t)xwindow->y,
+			(uint32_t)xwindow->width, (uint32_t)xwindow->height,
+		};
+		xcb_configure_window(xwayland->xcb, event->window,
+			XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+			XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, values);
+		send_configure_notify(xwayland, xwindow);
+		xcb_flush(xwayland->xcb);
+		return;
+	}
+
+	uint32_t values[7];
+	int value_count = 0;
+	uint16_t mask = 0;
+
+	if (event->value_mask & XCB_CONFIG_WINDOW_X) {
+		mask |= XCB_CONFIG_WINDOW_X;
+		values[value_count++] = event->x;
+	}
+	if (event->value_mask & XCB_CONFIG_WINDOW_Y) {
+		mask |= XCB_CONFIG_WINDOW_Y;
+		values[value_count++] = event->y;
+	}
+	if (event->value_mask & XCB_CONFIG_WINDOW_WIDTH) {
+		mask |= XCB_CONFIG_WINDOW_WIDTH;
+		values[value_count++] = event->width;
+	}
+	if (event->value_mask & XCB_CONFIG_WINDOW_HEIGHT) {
+		mask |= XCB_CONFIG_WINDOW_HEIGHT;
+		values[value_count++] = event->height;
+	}
+	if (event->value_mask & XCB_CONFIG_WINDOW_BORDER_WIDTH) {
+		mask |= XCB_CONFIG_WINDOW_BORDER_WIDTH;
+		values[value_count++] = event->border_width;
+	}
+
+	if (mask) {
+		xcb_configure_window(xwayland->xcb, event->window, mask, values);
+		xcb_flush(xwayland->xcb);
+	}
+}
+
+static void handle_configure_notify(owl_xwayland *xwayland, xcb_configure_notify_event_t *event) {
+	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
+	if (!xwindow) return;
+
+	xwindow->x = event->x;
+	xwindow->y = event->y;
+	xwindow->width = event->width;
+	xwindow->height = event->height;
+	xwindow->override_redirect = event->override_redirect;
+
+	if (xwindow->window && xwindow->window->override_redirect) {
+		owl_window *window = xwindow->window;
+		window->x = event->x;
+		window->y = event->y;
+		window->width = event->width;
+		window->height = event->height;
+		owl_display_request_frame(xwayland->display);
+	}
 }
 
 static void handle_client_message(owl_xwayland *xwayland, xcb_client_message_event_t *event) {
@@ -388,6 +530,12 @@ static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 			break;
 		case XCB_UNMAP_NOTIFY:
 			handle_unmap_notify(xwayland, (xcb_unmap_notify_event_t *)event);
+			break;
+		case XCB_CONFIGURE_REQUEST:
+			handle_configure_request(xwayland, (xcb_configure_request_event_t *)event);
+			break;
+		case XCB_CONFIGURE_NOTIFY:
+			handle_configure_notify(xwayland, (xcb_configure_notify_event_t *)event);
 			break;
 		case XCB_CLIENT_MESSAGE:
 			handle_client_message(xwayland, (xcb_client_message_event_t *)event);

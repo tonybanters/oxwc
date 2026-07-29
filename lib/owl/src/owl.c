@@ -1756,6 +1756,9 @@ void owl_window_move(owl_window *window, int new_x, int new_y) {
 	if (!window) return;
 	window->x = new_x;
 	window->y = new_y;
+	if (window->xwayland) {
+		owl_xwayland_window_configure(window, new_x, new_y, window->width, window->height);
+	}
 }
 
 void owl_window_resize(owl_window *window, int width, int height) {
@@ -1763,6 +1766,7 @@ void owl_window_resize(owl_window *window, int width, int height) {
 	if (window->xwayland) {
 		window->width = width;
 		window->height = height;
+		owl_xwayland_window_configure(window, window->x, window->y, width, height);
 		return;
 	}
 	owl_xdg_toplevel_send_configure(window, width, height);
