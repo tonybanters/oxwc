@@ -1701,6 +1701,10 @@ void owl_window_focus(owl_window *window) {
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FOCUS, window);
 	owl_xdg_toplevel_send_configure(window, window->width, window->height);
 
+	if (window->xwayland) {
+		owl_xwayland_window_focus(window);
+	}
+
 	if (window->surface && !window->display->popup_grab) {
 		owl_seat_set_keyboard_focus(window->display, window->surface);
 	}
@@ -1774,6 +1778,10 @@ void owl_window_resize(owl_window *window, int width, int height) {
 
 void owl_window_close(owl_window *window) {
 	if (!window) return;
+	if (window->xwayland) {
+		owl_xwayland_window_close(window);
+		return;
+	}
 	owl_xdg_toplevel_send_close(window);
 }
 

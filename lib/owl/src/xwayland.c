@@ -167,6 +167,29 @@ static void xwindow_update_class(owl_xwayland *xwayland, owl_xwindow *xwindow) {
 	free(wm_class);
 }
 
+static bool xwindow_supports_protocol(
+        owl_xwayland *xwayland,
+        owl_xwindow *xwindow,
+        xcb_atom_t protocol
+    ) {
+	xcb_get_property_cookie_t cookie = xcb_get_property(xwayland->xcb, 0, xwindow->id,
+		xwayland->atoms[ATOM_WM_PROTOCOLS], XCB_ATOM_ATOM, 0, 64);
+	xcb_get_property_reply_t *reply = xcb_get_property_reply(xwayland->xcb, cookie, NULL);
+	if (!reply) return false;
+
+	bool found = false;
+	xcb_atom_t *atoms = xcb_get_property_value(reply);
+	int count = xcb_get_property_value_length(reply) / (int)sizeof(xcb_atom_t);
+	for (int i = 0; i < count; i++) {
+		if (atoms[i] == protocol) {
+			found = true;
+			break;
+		}
+	}
+	free(reply);
+	return found;
+}
+
 /**
  * games set the fullscreen state on the window before mapping it, so it is
  * read here and applied as soon as the window exists
@@ -244,6 +267,34 @@ void owl_xwayland_surface_destroyed(owl_display *display, owl_surface *surface) 
 	}
 }
 
+void owl_xwayland_window_focus(owl_window *window) {
+	owl_xwayland *xwayland = window->display->xwayland;
+	if (!xwayland || !xwayland->xcb) return;
+
+	owl_xwindow *xwindow = xwindow_find(xwayland, window->x11_id);
+	if (!xwindow) return;
+
+	xcb_set_input_focus(xwayland->xcb, XCB_INPUT_FOCUS_POINTER_ROOT,
+	                    xwindow->id, XCB_CURRENT_TIME);
+
+	if (xwindow_supports_protocol(xwayland, xwindow, xwayland->atoms[ATOM_WM_TAKE_FOCUS])) {
+		xcb_client_message_event_t message = {0};
+		message.response_type = XCB_CLIENT_MESSAGE;
+		message.format = 32;
+		message.window = xwindow->id;
+		message.type = xwayland->atoms[ATOM_WM_PROTOCOLS];
+		message.data.data32[0] = xwayland->atoms[ATOM_WM_TAKE_FOCUS];
+		message.data.data32[1] = XCB_CURRENT_TIME;
+		xcb_send_event(xwayland->xcb, 0, xwindow->id,
+		               XCB_EVENT_MASK_NO_EVENT, (const char *)&message);
+	}
+
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->root,
+	                    xwayland->atoms[ATOM_NET_ACTIVE_WINDOW], XCB_ATOM_WINDOW, 32, 1,
+	                    &xwindow->id);
+	xcb_flush(xwayland->xcb);
+}
+
 /**
  * icccm 4.1.5, tell the client where it really is when it didn't get what it
  * asked for. without this wine clips the cursor to the wrong monitor
@@ -315,6 +366,29 @@ void owl_xwayland_window_configure(
 		XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
 		XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, values);
 	send_configure_notify(xwayland, xwindow);
+	xcb_flush(xwayland->xcb);
+}
+
+void owl_xwayland_window_close(owl_window *window) {
+	owl_xwayland *xwayland = window->display->xwayland;
+	if (!xwayland || !xwayland->xcb) return;
+
+	owl_xwindow *xwindow = xwindow_find(xwayland, window->x11_id);
+	if (!xwindow) return;
+
+	if (xwindow_supports_protocol(xwayland, xwindow, xwayland->atoms[ATOM_WM_DELETE_WINDOW])) {
+		xcb_client_message_event_t message = {0};
+		message.response_type = XCB_CLIENT_MESSAGE;
+		message.format = 32;
+		message.window = xwindow->id;
+		message.type = xwayland->atoms[ATOM_WM_PROTOCOLS];
+		message.data.data32[0] = xwayland->atoms[ATOM_WM_DELETE_WINDOW];
+		message.data.data32[1] = XCB_CURRENT_TIME;
+		xcb_send_event(xwayland->xcb, 0, xwindow->id,
+		               XCB_EVENT_MASK_NO_EVENT, (const char *)&message);
+	} else {
+		xcb_kill_client(xwayland->xcb, xwindow->id);
+	}
 	xcb_flush(xwayland->xcb);
 }
 

@@ -625,6 +625,7 @@ bool owl_xwayland_init(owl_display *display);
 void owl_xwayland_cleanup(owl_display *display);
 void owl_xwayland_surface_committed(owl_display *display, owl_surface *surface);
 void owl_xwayland_surface_destroyed(owl_display *display, owl_surface *surface);
+void owl_xwayland_window_focus(owl_window *window);
 void owl_xwayland_window_configure(
         owl_window *window,
         int x,
@@ -632,6 +633,7 @@ void owl_xwayland_window_configure(
         int width,
         int height
     );
+void owl_xwayland_window_close(owl_window *window);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);
