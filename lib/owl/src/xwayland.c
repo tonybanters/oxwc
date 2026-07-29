@@ -452,6 +452,7 @@ static void handle_unmap_notify(owl_xwayland *xwayland, xcb_unmap_notify_event_t
 	if (!xwindow) return;
 
 	xwindow->x_mapped = false;
+	xwindow->surface_id = 0;
 	xwindow_remove_owl_window(xwayland, xwindow);
 }
 
