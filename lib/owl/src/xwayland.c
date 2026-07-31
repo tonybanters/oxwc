@@ -190,6 +190,22 @@ static bool xwindow_supports_protocol(
 	return found;
 }
 
+static bool xwindow_wants_fullscreen(owl_xwayland *xwayland, owl_xwindow *xwindow) {
+	xcb_get_property_cookie_t cookie = xcb_get_property(xwayland->xcb, 0, xwindow->id,
+		xwayland->atoms[ATOM_NET_WM_STATE], XCB_ATOM_ATOM, 0, 32);
+	xcb_get_property_reply_t *reply = xcb_get_property_reply(xwayland->xcb, cookie, NULL);
+	if (!reply) return false;
+
+	bool fullscreen = false;
+	xcb_atom_t *atoms = xcb_get_property_value(reply);
+	int count = xcb_get_property_value_length(reply) / (int)sizeof(xcb_atom_t);
+	for (int i = 0; i < count; i++) {
+		if (atoms[i] == xwayland->atoms[ATOM_NET_WM_STATE_FULLSCREEN]) fullscreen = true;
+	}
+	free(reply);
+	return fullscreen;
+}
+
 /**
  * games set the fullscreen state on the window before mapping it, so it is
  * read here and applied as soon as the window exists
@@ -200,6 +216,9 @@ static void xwindow_try_map(owl_xwayland *xwayland, owl_xwindow *xwindow) {
 	if (!window->surface || !window->surface->has_content) return;
 
 	owl_window_map(window);
+	if (!window->override_redirect && xwindow_wants_fullscreen(xwayland, xwindow)) {
+		owl_window_set_fullscreen(window, true);
+	}
 }
 
 static void xwindow_pair(owl_xwayland *xwayland, owl_xwindow *xwindow, owl_surface *surface) {
@@ -315,6 +334,16 @@ static void send_configure_notify(owl_xwayland *xwayland, owl_xwindow *xwindow) 
 	};
 	xcb_send_event(xwayland->xcb, 0, xwindow->id, XCB_EVENT_MASK_STRUCTURE_NOTIFY,
 		(const char *)&notify);
+}
+
+void owl_xwayland_window_set_fullscreen(owl_window *window, bool fullscreen) {
+	owl_xwayland *xwayland = window->display->xwayland;
+	if (!xwayland || !xwayland->xcb) return;
+
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, window->x11_id,
+		xwayland->atoms[ATOM_NET_WM_STATE], XCB_ATOM_ATOM, 32, fullscreen ? 1 : 0,
+		&xwayland->atoms[ATOM_NET_WM_STATE_FULLSCREEN]);
+	xcb_flush(xwayland->xcb);
 }
 
 static bool rect_on_any_output(

@@ -634,6 +634,7 @@ void owl_xwayland_window_configure(
         int height
     );
 void owl_xwayland_window_close(owl_window *window);
+void owl_xwayland_window_set_fullscreen(owl_window *window, bool fullscreen);
 
 bool owl_session_init(owl_display *display);
 void owl_session_cleanup(owl_display *display);

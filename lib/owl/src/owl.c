@@ -1788,6 +1788,7 @@ void owl_window_close(owl_window *window) {
 void owl_window_set_fullscreen(owl_window *window, bool fullscreen) {
 	if (!window) return;
 	window->fullscreen = fullscreen;
+	if (window->xwayland) owl_xwayland_window_set_fullscreen(window, fullscreen);
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FULLSCREEN, window);
 }
 
