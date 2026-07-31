@@ -308,6 +308,14 @@ typedef struct owl_idle_inhibitor {
 	struct wl_list link;
 } owl_idle_inhibitor;
 
+typedef struct owl_activation_token {
+	owl_display *display;
+	struct wl_resource *resource;
+	char *token;
+	bool committed;
+	struct wl_list link;
+} owl_activation_token;
+
 typedef struct owl_xwayland owl_xwayland;
 
 typedef struct owl_data_device {
@@ -619,6 +627,9 @@ void owl_idle_init(owl_display *display);
 void owl_idle_cleanup(owl_display *display);
 void owl_idle_notify_activity(owl_display *display);
 void owl_idle_inhibitor_surface_destroyed(owl_display *display, owl_surface *surface);
+
+void owl_activation_init(owl_display *display);
+void owl_activation_cleanup(owl_display *display);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_xwayland_init(owl_display *display);

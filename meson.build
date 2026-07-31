@@ -46,6 +46,7 @@ server_protocols = [
   'ext-session-lock-v1',
   'ext-idle-notify-v1',
   'idle-inhibit-unstable-v1',
+  'xdg-activation-v1',
 ]
 
 server_proto_src = []
@@ -74,6 +75,7 @@ owl = static_library(
     'lib/owl/src/input.c',
     'lib/owl/src/session.c',
     'lib/owl/src/idle.c',
+    'lib/owl/src/activation.c',
     'lib/owl/src/xwayland.c',
   ),
   server_proto_src,
