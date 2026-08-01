@@ -614,6 +614,8 @@ void owl_session_lock_init(owl_display *display);
 void owl_session_lock_cleanup(owl_display *display);
 
 void owl_vt_switch(owl_display *display, int vt);
+
+owl_window *owl_window_from_surface(owl_display *display, owl_surface *surface);
 owl_surface *owl_surface_tree_at(
         owl_surface *surface,
         double x,

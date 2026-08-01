@@ -674,6 +674,10 @@ static owl_window *find_window_for_surface(owl_display *display, owl_surface *su
 	return NULL;
 }
 
+owl_window *owl_window_from_surface(owl_display *display, owl_surface *surface) {
+	return find_window_for_surface(display, surface);
+}
+
 /**
  * no input region means input everywhere. ops apply in order so later rects win
  */

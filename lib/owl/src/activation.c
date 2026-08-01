@@ -72,6 +72,26 @@ static const struct xdg_activation_token_v1_interface token_interface = {
 	.destroy = token_destroy,
 };
 
+static void prune_tokens(owl_display *display) {
+	int count = 0;
+	owl_activation_token *token;
+	wl_list_for_each(token, &display->activation_tokens, link) {
+		count++;
+	}
+
+	while (count >= OWL_MAX_ACTIVATION_TOKENS) {
+		struct wl_list *last = display->activation_tokens.prev;
+		token = wl_container_of(last, token, link);
+		if (token->resource) {
+			wl_resource_set_user_data(token->resource, NULL);
+		}
+		wl_list_remove(&token->link);
+		free(token->token);
+		free(token);
+		count--;
+	}
+}
+
 static void activation_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
@@ -98,15 +118,50 @@ static void activation_get_activation_token(
 	}
 
 	token->display = display;
+	prune_tokens(display);
 	wl_list_insert(&display->activation_tokens, &token->link);
 
 	wl_resource_set_implementation(token->resource, &token_interface,
 	                               token, token_destroy_handler);
 }
 
+static void activation_activate(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *token_string,
+        struct wl_resource *surface_resource
+    ) {
+	owl_display *display = wl_resource_get_user_data(resource);
+
+	owl_activation_token *token, *found = NULL;
+	wl_list_for_each(token, &display->activation_tokens, link) {
+		if (token->token && strcmp(token->token, token_string) == 0) {
+			found = token;
+			break;
+		}
+	}
+	if (!found) return;
+
+	if (found->resource) {
+		wl_resource_set_user_data(found->resource, NULL);
+	}
+	wl_list_remove(&found->link);
+	free(found->token);
+	free(found);
+
+	owl_surface *surface = owl_surface_from_resource(surface_resource);
+	if (!surface) return;
+
+	owl_window *window = owl_window_from_surface(display, surface);
+	if (!window || !window->mapped) return;
+
+	owl_invoke_window_callback(display, OWL_WINDOW_EVENT_ACTIVATE_REQUEST, window);
+}
+
 static const struct xdg_activation_v1_interface activation_interface = {
 	.destroy = activation_destroy,
 	.get_activation_token = activation_get_activation_token,
+	.activate = activation_activate,
 };
 
 static void activation_bind(
