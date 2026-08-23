@@ -100,6 +100,7 @@ static void xwindow_remove_owl_window(owl_xwayland *xwayland, owl_xwindow *xwind
 		window->mapped = false;
 		if (!window->override_redirect) {
 			owl_invoke_window_callback(display, OWL_WINDOW_EVENT_DESTROY, window);
+			owl_foreign_toplevel_closed(display, window);
 		}
 	}
 

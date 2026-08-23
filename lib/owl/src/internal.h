@@ -316,6 +316,19 @@ typedef struct owl_activation_token {
 	struct wl_list link;
 } owl_activation_token;
 
+typedef struct owl_foreign_manager {
+	owl_display *display;
+	struct wl_resource *resource;
+	struct wl_list link;
+} owl_foreign_manager;
+
+typedef struct owl_foreign_handle {
+	owl_display *display;
+	struct wl_resource *resource;
+	owl_window *window;
+	struct wl_list link;
+} owl_foreign_handle;
+
 typedef struct owl_xwayland owl_xwayland;
 
 typedef struct owl_data_device {
@@ -632,6 +645,11 @@ void owl_idle_inhibitor_surface_destroyed(owl_display *display, owl_surface *sur
 
 void owl_activation_init(owl_display *display);
 void owl_activation_cleanup(owl_display *display);
+
+void owl_foreign_toplevel_init(owl_display *display);
+void owl_foreign_toplevel_cleanup(owl_display *display);
+void owl_foreign_toplevel_map(owl_display *display, owl_window *window);
+void owl_foreign_toplevel_closed(owl_display *display, owl_window *window);
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_xwayland_init(owl_display *display);

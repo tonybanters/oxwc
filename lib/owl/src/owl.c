@@ -2478,6 +2478,7 @@ static void xdg_surface_destroy_handler(struct wl_resource *resource) {
 	if (window->mapped) {
 		window->mapped = false;
 		owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_DESTROY, window);
+		owl_foreign_toplevel_closed(window->display, window);
 	}
 
 	if (window->xdg_toplevel_resource)
@@ -2727,6 +2728,7 @@ void owl_window_map(owl_window *window) {
 	window->mapped = true;
 	if (!window->override_redirect) {
 		owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_CREATE, window);
+		owl_foreign_toplevel_map(window->display, window);
 	}
 
 	for (int i = 0; i < window->display->output_count; i++) {
@@ -5524,6 +5526,7 @@ owl_display *owl_display_create(void) {
 	owl_session_lock_init(display);
 	owl_idle_init(display);
 	owl_activation_init(display);
+	owl_foreign_toplevel_init(display);
 	owl_xwayland_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -5544,6 +5547,7 @@ void owl_display_destroy(owl_display *display) {
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 
 	owl_xwayland_cleanup(display);
+	owl_foreign_toplevel_cleanup(display);
 	owl_activation_cleanup(display);
 	owl_idle_cleanup(display);
 	owl_session_lock_cleanup(display);
