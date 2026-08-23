@@ -42,12 +42,72 @@ static void handle_destroy_handler(struct wl_resource *resource) {
 	free(handle);
 }
 
+static void handle_set_maximized(struct wl_client *client, struct wl_resource *resource) {
+}
+
+static void handle_unset_maximized(struct wl_client *client, struct wl_resource *resource) {
+}
+
+static void handle_set_minimized(struct wl_client *client, struct wl_resource *resource) {
+}
+
+static void handle_unset_minimized(struct wl_client *client, struct wl_resource *resource) {
+}
+
+static void handle_activate(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *seat
+    ) {
+	owl_foreign_handle *handle = wl_resource_get_user_data(resource);
+	if (!handle || !handle->window) return;
+
+	owl_invoke_window_callback(handle->display, OWL_WINDOW_EVENT_ACTIVATE_REQUEST, handle->window);
+}
+
+static void handle_close(struct wl_client *client, struct wl_resource *resource) {
+	owl_foreign_handle *handle = wl_resource_get_user_data(resource);
+	if (!handle || !handle->window) return;
+
+	owl_window_close(handle->window);
+}
+
+static void handle_set_rectangle(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *surface,
+        int32_t x,
+        int32_t y,
+        int32_t width,
+        int32_t height
+    ) {
+}
+
 static void handle_destroy(struct wl_client *client, struct wl_resource *resource) {
 	wl_resource_destroy(resource);
 }
 
+static void handle_set_fullscreen(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *output
+    ) {
+}
+
+static void handle_unset_fullscreen(struct wl_client *client, struct wl_resource *resource) {
+}
+
 static const struct zwlr_foreign_toplevel_handle_v1_interface handle_interface = {
+	.set_maximized = handle_set_maximized,
+	.unset_maximized = handle_unset_maximized,
+	.set_minimized = handle_set_minimized,
+	.unset_minimized = handle_unset_minimized,
+	.activate = handle_activate,
+	.close = handle_close,
+	.set_rectangle = handle_set_rectangle,
 	.destroy = handle_destroy,
+	.set_fullscreen = handle_set_fullscreen,
+	.unset_fullscreen = handle_unset_fullscreen,
 };
 
 static void create_handle(owl_display *display, owl_foreign_manager *manager, owl_window *window) {
