@@ -1069,6 +1069,9 @@ static void on_window_request_resize(owl_display *display, owl_window *window, v
 	begin_interactive(toplevel, DWC_CURSOR_RESIZE, window->resize_edges);
 }
 
+static void on_window_title_change(owl_display *display, owl_window *window, void *data) {
+}
+
 static void on_window_activate_request(owl_display *display, owl_window *window, void *data) {
 	dwc_server *server = data;
 	dwc_toplevel *toplevel = window->user_data;
@@ -1540,6 +1543,7 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_FULLSCREEN, on_window_fullscreen, server);
+	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_TITLE_CHANGE, on_window_title_change, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_MOVE, on_window_request_move, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_RESIZE, on_window_request_resize, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_ACTIVATE_REQUEST, on_window_activate_request, server);
