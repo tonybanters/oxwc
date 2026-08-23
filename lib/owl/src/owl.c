@@ -1698,12 +1698,14 @@ void owl_window_focus(owl_window *window) {
 			other->focused = false;
 			owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_UNFOCUS, other);
 			owl_xdg_toplevel_send_configure(other, other->width, other->height);
+			owl_foreign_toplevel_update_state(window->display, other);
 		}
 	}
 
 	window->focused = true;
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FOCUS, window);
 	owl_xdg_toplevel_send_configure(window, window->width, window->height);
+	owl_foreign_toplevel_update_state(window->display, window);
 
 	if (window->xwayland) {
 		owl_xwayland_window_focus(window);
@@ -1794,6 +1796,7 @@ void owl_window_set_fullscreen(owl_window *window, bool fullscreen) {
 	window->fullscreen = fullscreen;
 	if (window->xwayland) owl_xwayland_window_set_fullscreen(window, fullscreen);
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_FULLSCREEN, window);
+	owl_foreign_toplevel_update_state(window->display, window);
 }
 
 void owl_window_set_tiled(owl_window *window, bool tiled) {
@@ -1828,6 +1831,7 @@ static void xdg_toplevel_set_title(
 	      (void *)window, window->app_id ? window->app_id : "?",
 	      title ? title : "");
 	owl_invoke_window_callback(window->display, OWL_WINDOW_EVENT_TITLE_CHANGE, window);
+	owl_foreign_toplevel_update_title(window->display, window);
 }
 
 static void xdg_toplevel_set_app_id(
@@ -1841,6 +1845,7 @@ static void xdg_toplevel_set_app_id(
 	free(window->app_id);
 	window->app_id = app_id ? strdup(app_id) : NULL;
 	debug("APPID window=%p app_id=\"%s\"\n", (void *)window, app_id ? app_id : "");
+	owl_foreign_toplevel_update_app_id(window->display, window);
 }
 
 static void xdg_toplevel_show_window_menu(

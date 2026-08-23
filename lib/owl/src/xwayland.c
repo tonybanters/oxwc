@@ -154,6 +154,7 @@ static void xwindow_update_title(owl_xwayland *xwayland, owl_xwindow *xwindow) {
 	xwindow->window->title = title;
 	owl_invoke_window_callback(xwayland->display, OWL_WINDOW_EVENT_TITLE_CHANGE,
 	                           xwindow->window);
+	owl_foreign_toplevel_update_title(xwayland->display, xwindow->window);
 }
 
 static void xwindow_update_class(owl_xwayland *xwayland, owl_xwindow *xwindow) {
@@ -166,6 +167,7 @@ static void xwindow_update_class(owl_xwayland *xwayland, owl_xwindow *xwindow) {
 	free(xwindow->window->app_id);
 	xwindow->window->app_id = strdup(wm_class);
 	free(wm_class);
+	owl_foreign_toplevel_update_app_id(xwayland->display, xwindow->window);
 }
 
 static bool xwindow_supports_protocol(

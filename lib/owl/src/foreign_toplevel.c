@@ -135,6 +135,38 @@ void owl_foreign_toplevel_map(owl_display *display, owl_window *window) {
 	}
 }
 
+void owl_foreign_toplevel_update_title(owl_display *display, owl_window *window) {
+	owl_foreign_handle *handle;
+	wl_list_for_each(handle, &display->foreign_handles, link) {
+		if (handle->window == window) {
+			zwlr_foreign_toplevel_handle_v1_send_title(handle->resource,
+				window->title ? window->title : "");
+			zwlr_foreign_toplevel_handle_v1_send_done(handle->resource);
+		}
+	}
+}
+
+void owl_foreign_toplevel_update_app_id(owl_display *display, owl_window *window) {
+	owl_foreign_handle *handle;
+	wl_list_for_each(handle, &display->foreign_handles, link) {
+		if (handle->window == window) {
+			zwlr_foreign_toplevel_handle_v1_send_app_id(handle->resource,
+				window->app_id ? window->app_id : "");
+			zwlr_foreign_toplevel_handle_v1_send_done(handle->resource);
+		}
+	}
+}
+
+void owl_foreign_toplevel_update_state(owl_display *display, owl_window *window) {
+	owl_foreign_handle *handle;
+	wl_list_for_each(handle, &display->foreign_handles, link) {
+		if (handle->window == window) {
+			handle_send_state(handle);
+			zwlr_foreign_toplevel_handle_v1_send_done(handle->resource);
+		}
+	}
+}
+
 void owl_foreign_toplevel_closed(owl_display *display, owl_window *window) {
 	owl_foreign_handle *handle;
 	wl_list_for_each(handle, &display->foreign_handles, link) {
