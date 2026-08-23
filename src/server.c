@@ -1069,6 +1069,18 @@ static void on_window_request_resize(owl_display *display, owl_window *window, v
 	begin_interactive(toplevel, DWC_CURSOR_RESIZE, window->resize_edges);
 }
 
+static void on_window_activate_request(owl_display *display, owl_window *window, void *data) {
+	dwc_server *server = data;
+	dwc_toplevel *toplevel = window->user_data;
+	if (!toplevel) return;
+
+	if (!is_visible(toplevel)) {
+		set_output_tagset(server, get_output_state(server, toplevel->output), toplevel->tags);
+	}
+	toplevel_focus(toplevel);
+	arrange(server);
+}
+
 static bool handle_test_keys(
         dwc_server *server,
         uint32_t keysym,
@@ -1530,6 +1542,7 @@ bool server_init(dwc_server *server, const char *config_path) {
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_FULLSCREEN, on_window_fullscreen, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_MOVE, on_window_request_move, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_RESIZE, on_window_request_resize, server);
+	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_ACTIVATE_REQUEST, on_window_activate_request, server);
 
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_KEY_PRESS, on_key_press, server);
 	owl_set_input_callback(server->display, OWL_INPUT_EVENT_POINTER_MOTION, on_pointer_motion, server);
