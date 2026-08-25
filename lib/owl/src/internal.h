@@ -653,6 +653,16 @@ void owl_foreign_toplevel_update_title(owl_display *display, owl_window *window)
 void owl_foreign_toplevel_update_app_id(owl_display *display, owl_window *window);
 void owl_foreign_toplevel_update_state(owl_display *display, owl_window *window);
 void owl_foreign_toplevel_closed(owl_display *display, owl_window *window);
+
+void owl_cursor_shape_init(owl_display *display);
+void owl_cursor_shape_cleanup(owl_display *display);
+const uint8_t *owl_cursor_shape_image(
+        uint32_t shape,
+        int *width,
+        int *height,
+        int *hotspot_x,
+        int *hotspot_y
+    );
 void owl_render_builtin_cursor(owl_display *display, int x, int y);
 
 bool owl_xwayland_init(owl_display *display);

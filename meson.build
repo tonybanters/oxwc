@@ -79,6 +79,7 @@ owl = static_library(
     'lib/owl/src/idle.c',
     'lib/owl/src/activation.c',
     'lib/owl/src/foreign_toplevel.c',
+    'lib/owl/src/cursor_shape.c',
     'lib/owl/src/xwayland.c',
   ),
   server_proto_src,

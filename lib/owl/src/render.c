@@ -655,6 +655,8 @@ void owl_render_builtin_cursor(owl_display *display, int x, int y) {
 	static int cursor_hotspot_y = 0;
 
 	if (loaded_shape != display->cursor_shape || loaded_generation != display->cursor_generation) {
+		const uint8_t *pixels = owl_cursor_shape_image(display->cursor_shape,
+			&cursor_width, &cursor_height, &cursor_hotspot_x, &cursor_hotspot_y);
 
 		if (cursor_texture == 0) {
 			glGenTextures(1, &cursor_texture);
@@ -664,6 +666,8 @@ void owl_render_builtin_cursor(owl_display *display, int x, int y) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, cursor_width, cursor_height,
+			0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, pixels);
 		glBindTexture(GL_TEXTURE_2D, 0);
 		loaded_shape = display->cursor_shape;
 		loaded_generation = display->cursor_generation;
