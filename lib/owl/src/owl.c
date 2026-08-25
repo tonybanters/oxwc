@@ -28,6 +28,7 @@
 #include "xdg-output-unstable-v1-protocol.h"
 #include "ext-workspace-v1-protocol.h"
 #include "xdg-decoration-unstable-v1-protocol.h"
+#include "kde-server-decoration-protocol.h"
 #include "wlr-screencopy-unstable-v1-protocol.h"
 #include "wp-primary-selection-unstable-v1-protocol.h"
 #include "linux-dmabuf-unstable-v1-protocol.h"
@@ -4021,6 +4022,65 @@ static void deco_manager_bind(
 	wl_resource_set_implementation(resource, &deco_manager_impl, NULL, NULL);
 }
 
+static struct wl_global *kde_decoration_global = NULL;
+
+static void kde_decoration_release(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void kde_decoration_request_mode(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t mode
+    ) {
+	org_kde_kwin_server_decoration_send_mode(resource, ORG_KDE_KWIN_SERVER_DECORATION_MODE_SERVER);
+}
+
+static const struct org_kde_kwin_server_decoration_interface kde_decoration_impl = {
+	.release = kde_decoration_release,
+	.request_mode = kde_decoration_request_mode,
+};
+
+static void kde_deco_manager_create(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface
+    ) {
+	struct wl_resource *deco = wl_resource_create(client, &org_kde_kwin_server_decoration_interface, 1, id);
+	if (!deco) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(deco, &kde_decoration_impl, NULL, NULL);
+	org_kde_kwin_server_decoration_send_mode(deco, ORG_KDE_KWIN_SERVER_DECORATION_MODE_SERVER);
+}
+
+static const struct org_kde_kwin_server_decoration_manager_interface kde_deco_manager_impl = {
+	.create = kde_deco_manager_create,
+};
+
+/**
+ * gtk3 apps (firefox included) only know this older kde protocol, without it
+ * they assume client side decorations
+ */
+static void kde_deco_manager_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	struct wl_resource *resource = wl_resource_create(client,
+		&org_kde_kwin_server_decoration_manager_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &kde_deco_manager_impl, NULL, NULL);
+	org_kde_kwin_server_decoration_manager_send_default_mode(resource,
+		ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER);
+}
+
 void owl_decoration_init(owl_display *display) {
 	decoration_global = wl_global_create(display->wayland_display,
 		&zxdg_decoration_manager_v1_interface, 1, display, deco_manager_bind);
@@ -4029,12 +4089,19 @@ void owl_decoration_init(owl_display *display) {
 		fprintf(stderr, "owl: failed to create xdg-decoration global\n");
 		return;
 	}
+
+	kde_decoration_global = wl_global_create(display->wayland_display,
+		&org_kde_kwin_server_decoration_manager_interface, 1, display, kde_deco_manager_bind);
 }
 
 void owl_decoration_cleanup(owl_display *display) {
 	if (decoration_global) {
 		wl_global_destroy(decoration_global);
 		decoration_global = NULL;
+	}
+	if (kde_decoration_global) {
+		wl_global_destroy(kde_decoration_global);
+		kde_decoration_global = NULL;
 	}
 }
 
