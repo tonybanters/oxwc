@@ -47,6 +47,7 @@ server_protocols = [
   'ext-idle-notify-v1',
   'idle-inhibit-unstable-v1',
   'xdg-activation-v1',
+  'cursor-shape-v1',
   'wlr-foreign-toplevel-management-unstable-v1',
 ]
 
