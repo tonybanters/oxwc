@@ -132,6 +132,7 @@ static void device_set_shape(
     ) {
 	owl_display *display = wl_resource_get_user_data(resource);
 	if (!display) return;
+	if (!owl_pointer_focus_is_client(display, client)) return;
 
 	display->cursor_shape = shape;
 	display->cursor_surface = NULL;
