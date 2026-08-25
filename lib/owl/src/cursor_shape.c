@@ -6,6 +6,8 @@
 #include <wayland-server-protocol.h>
 #include "cursor-shape-v1-protocol.h"
 
+#include <X11/Xcursor/Xcursor.h>
+
 typedef struct cursor_image {
 	uint8_t *pixels;
 	int width;
@@ -14,6 +16,114 @@ typedef struct cursor_image {
 	int hotspot_y;
 	bool tried;
 } cursor_image;
+
+#define CURSOR_SHAPE_MAX WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALL_RESIZE
+
+static cursor_image xcursor_cache[CURSOR_SHAPE_MAX + 1];
+static char *xcursor_theme;
+static int xcursor_size;
+
+static const char *const shape_names[CURSOR_SHAPE_MAX + 1][3] = {
+	[0] = {"default", "left_ptr"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT] = {"default", "left_ptr"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CONTEXT_MENU] = {"context-menu", "left_ptr"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_HELP] = {"help", "question_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER] = {"pointer", "hand2", "hand1"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_PROGRESS] = {"progress", "left_ptr_watch"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT] = {"wait", "watch"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CELL] = {"cell", "plus"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR] = {"crosshair", "cross"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT] = {"text", "xterm"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_VERTICAL_TEXT] = {"vertical-text", "xterm"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALIAS] = {"alias", "dnd-link"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COPY] = {"copy", "dnd-copy"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE] = {"move", "dnd-move", "fleur"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NO_DROP] = {"no-drop", "dnd-no-drop", "crossed_circle"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED] = {"not-allowed", "crossed_circle"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB] = {"grab", "openhand", "hand1"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING] = {"grabbing", "closedhand", "hand1"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE] = {"e-resize", "right_side"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE] = {"n-resize", "top_side"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE] = {"ne-resize", "top_right_corner"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE] = {"nw-resize", "top_left_corner"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE] = {"s-resize", "bottom_side"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE] = {"se-resize", "bottom_right_corner"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE] = {"sw-resize", "bottom_left_corner"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE] = {"w-resize", "left_side"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE] = {"ew-resize", "sb_h_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE] = {"ns-resize", "sb_v_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE] = {"nesw-resize", "fd_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE] = {"nwse-resize", "bd_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COL_RESIZE] = {"col-resize", "sb_h_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ROW_RESIZE] = {"row-resize", "sb_v_double_arrow"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALL_SCROLL] = {"all-scroll", "fleur"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ZOOM_IN] = {"zoom-in"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ZOOM_OUT] = {"zoom-out"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DND_ASK] = {"dnd-ask", "copy"},
+	[WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALL_RESIZE] = {"all-resize", "fleur"},
+};
+
+static void xcursor_cache_clear(void) {
+	for (size_t i = 0; i <= CURSOR_SHAPE_MAX; i++) {
+		free(xcursor_cache[i].pixels);
+		xcursor_cache[i] = (cursor_image){0};
+	}
+}
+
+static const char *xcursor_theme_name(void) {
+	if (xcursor_theme) return xcursor_theme;
+	const char *env = getenv("XCURSOR_THEME");
+	return env && *env ? env : NULL;
+}
+
+static int xcursor_theme_size(void) {
+	if (xcursor_size > 0) return xcursor_size;
+	const char *env = getenv("XCURSOR_SIZE");
+	int size = env ? atoi(env) : 0;
+	return size > 0 ? size : 24;
+}
+
+static cursor_image *xcursor_lookup(uint32_t shape) {
+	if (shape > CURSOR_SHAPE_MAX) shape = 0;
+	cursor_image *img = &xcursor_cache[shape];
+	if (img->tried) return img->pixels ? img : NULL;
+	img->tried = true;
+
+	const char *theme = xcursor_theme_name();
+	int size = xcursor_theme_size();
+	for (int i = 0; i < 3 && shape_names[shape][i]; i++) {
+		XcursorImages *images = XcursorLibraryLoadImages(shape_names[shape][i], theme, size);
+		if (!images) continue;
+		if (images->nimage > 0) {
+			XcursorImage *x = images->images[0];
+			size_t bytes = (size_t)x->width * x->height * 4;
+			img->pixels = malloc(bytes);
+			if (img->pixels) {
+				memcpy(img->pixels, x->pixels, bytes);
+				img->width = (int)x->width;
+				img->height = (int)x->height;
+				img->hotspot_x = (int)x->xhot;
+				img->hotspot_y = (int)x->yhot;
+			}
+		}
+		XcursorImagesDestroy(images);
+		if (img->pixels) return img;
+	}
+	return NULL;
+}
+
+/**
+ * NULL theme / 0 size fall back to XCURSOR_THEME / XCURSOR_SIZE
+ * drops the image cache
+ */
+void owl_set_cursor_theme(owl_display *display, const char *theme, int size) {
+	free(xcursor_theme);
+	xcursor_theme = theme && *theme ? strdup(theme) : NULL;
+	xcursor_size = size;
+	xcursor_cache_clear();
+	display->cursor_generation++;
+	owl_display_request_frame(display);
+}
 
 
 #define CURSOR_ARROW_WIDTH 12
@@ -100,6 +210,14 @@ const uint8_t *owl_cursor_shape_image(
         int *hotspot_x,
         int *hotspot_y
     ) {
+	cursor_image *img = xcursor_lookup(shape);
+	if (img) {
+		*width = img->width;
+		*height = img->height;
+		*hotspot_x = img->hotspot_x;
+		*hotspot_y = img->hotspot_y;
+		return img->pixels;
+	}
 
 	if (!cursor_pixels_ready) {
 		fill_pixels(cursor_arrow_pixels, cursor_arrow_rows,
@@ -224,6 +342,9 @@ void owl_cursor_shape_init(owl_display *display) {
 }
 
 void owl_cursor_shape_cleanup(owl_display *display) {
+	xcursor_cache_clear();
+	free(xcursor_theme);
+	xcursor_theme = NULL;
 	if (display->cursor_shape_manager_global) {
 		wl_global_destroy(display->cursor_shape_manager_global);
 		display->cursor_shape_manager_global = NULL;

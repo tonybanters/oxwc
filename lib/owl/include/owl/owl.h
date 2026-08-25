@@ -341,6 +341,8 @@ void owl_set_render_callback(owl_display *display, owl_render_callback callback,
 
 void owl_set_keyboard_repeat(owl_display *display, int32_t rate, int32_t delay);
 
+void owl_set_cursor_theme(owl_display *display, const char *theme, int size);
+
 bool owl_display_is_locked(owl_display *display);
 int owl_get_lock_surface_count(owl_display *display);
 owl_surface *owl_get_lock_surface(owl_display *display, int index);
