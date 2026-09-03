@@ -1,5 +1,5 @@
-#ifndef DWC_TYPES_H
-#define DWC_TYPES_H
+#ifndef OXWC_TYPES_H
+#define OXWC_TYPES_H
 
 #include <owl/owl.h>
 #include <stdbool.h>
@@ -7,46 +7,46 @@
 #include <xkbcommon/xkbcommon.h>
 #include "config.h"
 
-#define DWC_GESTURE_HISTORY_SIZE 32
-#define DWC_GESTURE_HISTORY_MS 150
+#define OXWC_GESTURE_HISTORY_SIZE 32
+#define OXWC_GESTURE_HISTORY_MS 150
 
 typedef struct {
 	double dx;
 	uint64_t timestamp_ms;
-} dwc_gesture_event;
+} oxwc_gesture_event;
 
 typedef enum {
-	DWC_CURSOR_PASSTHROUGH,
-	DWC_CURSOR_MOVE,
-	DWC_CURSOR_RESIZE,
-} dwc_cursor_mode;
+	OXWC_CURSOR_PASSTHROUGH,
+	OXWC_CURSOR_MOVE,
+	OXWC_CURSOR_RESIZE,
+} oxwc_cursor_mode;
 
 typedef struct {
 	int x, y, w, h;
 } rect;
 
-typedef struct dwc_toplevel dwc_toplevel;
-typedef struct dwc_server dwc_server;
+typedef struct oxwc_toplevel oxwc_toplevel;
+typedef struct oxwc_server oxwc_server;
 
 typedef enum {
-	DWC_WIDTH_PROPORTION,
-	DWC_WIDTH_FIXED,
-} dwc_width_type;
+	OXWC_WIDTH_PROPORTION,
+	OXWC_WIDTH_FIXED,
+} oxwc_width_type;
 
 typedef struct {
-	dwc_width_type type;
+	oxwc_width_type type;
 	float value;
-} dwc_width;
+} oxwc_width;
 
-#define DWC_PRESET_COUNT 3
-static const float dwc_width_presets[DWC_PRESET_COUNT] = { 1.0f/3.0f, 0.5f, 2.0f/3.0f };
+#define OXWC_PRESET_COUNT 3
+static const float oxwc_width_presets[OXWC_PRESET_COUNT] = { 1.0f/3.0f, 0.5f, 2.0f/3.0f };
 
-#define DWC_FOCUS_STACK_SIZE 64
+#define OXWC_FOCUS_STACK_SIZE 64
 
 typedef struct {
-	dwc_toplevel *toplevel;
+	oxwc_toplevel *toplevel;
 	int scroll_offset;
-} dwc_focus_entry;
+} oxwc_focus_entry;
 
 typedef struct {
 	bool active;
@@ -54,33 +54,33 @@ typedef struct {
 	double to;
 	double velocity;
 	uint64_t start_time_ms;
-} dwc_scroll_anim;
+} oxwc_scroll_anim;
 
-#define DWC_MAX_OUTPUTS 8
+#define OXWC_MAX_OUTPUTS 8
 
 typedef struct {
-	dwc_layout layout;
+	oxwc_layout layout;
 	float mfact;
 	int nmaster;
-} dwc_tag_state;
+} oxwc_tag_state;
 
 typedef struct {
 	owl_output *output;
 	unsigned int tagset;
-	dwc_tag_state tag_states[DWC_MAX_TAGS];
+	oxwc_tag_state tag_states[OXWC_MAX_TAGS];
 	int scroll_offset;
-	dwc_toplevel *focused;
-	dwc_scroll_anim scroll_anim;
+	oxwc_toplevel *focused;
+	oxwc_scroll_anim scroll_anim;
 	bool gesture_active;
 	int gesture_start_offset;
-	dwc_toplevel *gesture_start_focused;
+	oxwc_toplevel *gesture_start_focused;
 	double gesture_cumulative_dx;
-	dwc_gesture_event gesture_history[DWC_GESTURE_HISTORY_SIZE];
+	oxwc_gesture_event gesture_history[OXWC_GESTURE_HISTORY_SIZE];
 	int gesture_history_len;
-} dwc_output_state;
+} oxwc_output_state;
 
-struct dwc_toplevel {
-	dwc_server *server;
+struct oxwc_toplevel {
+	oxwc_server *server;
 	owl_window *window;
 	owl_output *output;
 	unsigned int tags;
@@ -90,39 +90,39 @@ struct dwc_toplevel {
 	int float_y;
 	int float_w;
 	int float_h;
-	dwc_width width;
+	oxwc_width width;
 	int preset_index;
-	dwc_toplevel *next;
-	dwc_toplevel *prev;
+	oxwc_toplevel *next;
+	oxwc_toplevel *prev;
 };
 
-struct dwc_server {
+struct oxwc_server {
 	owl_display *display;
 
-	dwc_config config;
+	oxwc_config config;
 
-	dwc_toplevel *toplevels;
+	oxwc_toplevel *toplevels;
 	int toplevel_count;
 
 	bool gaps_enabled;
 
-	dwc_output_state output_states[DWC_MAX_OUTPUTS];
+	oxwc_output_state output_states[OXWC_MAX_OUTPUTS];
 	int output_count;
 	owl_output *active_output;
 
 	struct wl_event_source *anim_timer;
 
-	owl_workspace *workspaces[DWC_MAX_TAGS];
+	owl_workspace *workspaces[OXWC_MAX_TAGS];
 
-	dwc_cursor_mode cursor_mode;
-	dwc_toplevel *grabbed;
-	dwc_toplevel *hovered;
+	oxwc_cursor_mode cursor_mode;
+	oxwc_toplevel *grabbed;
+	oxwc_toplevel *hovered;
 	double grab_x, grab_y;
 	int grab_width, grab_height;
 	int grab_pos_x, grab_pos_y;
 	uint32_t resize_edges;
 
-	dwc_focus_entry focus_stack[DWC_FOCUS_STACK_SIZE];
+	oxwc_focus_entry focus_stack[OXWC_FOCUS_STACK_SIZE];
 	int focus_stack_len;
 
 	int ipc_fd;

@@ -1,5 +1,5 @@
 project(
-  'dwc',
+  'oxwc',
   'c',
   version: '0.0.1',
   license: 'GPL-3.0-only',
@@ -94,7 +94,7 @@ owl = static_library(
 owl_dep = declare_dependency(link_with: owl, include_directories: owl_inc)
 
 executable(
-  'dwc',
+  'oxwc',
   files(
     'src/main.c',
     'src/server.c',

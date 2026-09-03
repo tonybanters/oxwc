@@ -7,6 +7,6 @@ Open Wayland Library. A small library for writing wayland compositors without wl
 muon setup -Dmuon.pkgconfig=exec build
 samu -C build
 #+end_src
-* dwc
+* oxwc
 
-Tiny compositor in =src/= that I use to test owl. Run =./build/dwc= from a tty.
+Tiny compositor in =src/= that I use to test owl. Run =./build/oxwc= from a tty.

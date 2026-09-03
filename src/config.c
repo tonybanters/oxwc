@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "config.h"
 #include "types.h"
-#include "dwc.h"
+#include "oxwc.h"
 #include <owl/owl.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -20,7 +20,7 @@ static void set_string(char **dst, const char *value) {
 	*dst = value ? strdup(value) : NULL;
 }
 
-static void config_set_defaults(dwc_config *config) {
+static void config_set_defaults(oxwc_config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gap_inner = 5;
 	config->gap_outer = 5;
@@ -37,10 +37,10 @@ static void config_set_defaults(dwc_config *config) {
 		snprintf(name, sizeof(name), "%d", i + 1);
 		config->tag_names[i] = strdup(name);
 	}
-	config->default_layout = DWC_LAYOUT_SCROLLING;
+	config->default_layout = OXWC_LAYOUT_SCROLLING;
 	config->master_factor = 0.55f;
 	config->num_master = 1;
-	config->floating_position = DWC_FLOAT_CENTER;
+	config->floating_position = OXWC_FLOAT_CENTER;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
 	config->warp_cursor = true;

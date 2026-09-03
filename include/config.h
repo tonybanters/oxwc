@@ -1,15 +1,15 @@
-#ifndef DWC_CONFIG_H
-#define DWC_CONFIG_H
+#ifndef OXWC_CONFIG_H
+#define OXWC_CONFIG_H
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 #include <owl/owl.h>
 
-typedef struct dwc_server dwc_server;
+typedef struct oxwc_server oxwc_server;
 
-#define DWC_MAX_WINDOW_RULES 64
-#define DWC_MAX_TAGS 12
+#define OXWC_MAX_WINDOW_RULES 64
+#define OXWC_MAX_TAGS 12
 
 typedef enum {
 	ACTION_NONE,
@@ -46,26 +46,26 @@ typedef enum {
 	ACTION_OUTPUT_POWER,
 	ACTION_LUA,
 	ACTION_COUNT,
-} dwc_action;
+} oxwc_action;
 
 typedef enum {
-	DWC_LAYOUT_ERROR = -1,
-	DWC_LAYOUT_SCROLLING,
-	DWC_LAYOUT_TILING,
-	DWC_LAYOUT_COUNT,
-} dwc_layout;
+	OXWC_LAYOUT_ERROR = -1,
+	OXWC_LAYOUT_SCROLLING,
+	OXWC_LAYOUT_TILING,
+	OXWC_LAYOUT_COUNT,
+} oxwc_layout;
 
 typedef enum {
-	DWC_FLOAT_CENTER,
-	DWC_FLOAT_TOP_LEFT,
-	DWC_FLOAT_TOP_RIGHT,
-	DWC_FLOAT_BOTTOM_LEFT,
-	DWC_FLOAT_BOTTOM_RIGHT,
-	DWC_FLOAT_TOP_CENTER,
-	DWC_FLOAT_BOTTOM_CENTER,
-	DWC_FLOAT_CENTER_LEFT,
-	DWC_FLOAT_CENTER_RIGHT,
-} dwc_float_position;
+	OXWC_FLOAT_CENTER,
+	OXWC_FLOAT_TOP_LEFT,
+	OXWC_FLOAT_TOP_RIGHT,
+	OXWC_FLOAT_BOTTOM_LEFT,
+	OXWC_FLOAT_BOTTOM_RIGHT,
+	OXWC_FLOAT_TOP_CENTER,
+	OXWC_FLOAT_BOTTOM_CENTER,
+	OXWC_FLOAT_CENTER_LEFT,
+	OXWC_FLOAT_CENTER_RIGHT,
+} oxwc_float_position;
 
 typedef struct {
 	char *app_id;
@@ -76,7 +76,7 @@ typedef struct {
 	bool focus;
 	int tag;
 	float width;
-} dwc_window_rule;
+} oxwc_window_rule;
 
 typedef struct {
 	int gap_inner;
@@ -93,23 +93,23 @@ typedef struct {
 	char *terminal;
 	char *startup_cmd;
 
-	char *tag_names[DWC_MAX_TAGS];
+	char *tag_names[OXWC_MAX_TAGS];
 	int tag_count;
 	bool warp_cursor;
 	bool warp_cursor_on_send;
 
-	dwc_layout default_layout;
-	dwc_layout tag_layouts[DWC_MAX_TAGS];
-	bool tag_layout_set[DWC_MAX_TAGS];
+	oxwc_layout default_layout;
+	oxwc_layout tag_layouts[OXWC_MAX_TAGS];
+	bool tag_layout_set[OXWC_MAX_TAGS];
 	float master_factor;
 	int num_master;
-	dwc_float_position floating_position;
+	oxwc_float_position floating_position;
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
 
-	dwc_window_rule window_rules[DWC_MAX_WINDOW_RULES];
+	oxwc_window_rule window_rules[OXWC_MAX_WINDOW_RULES];
 	int window_rule_count;
-} dwc_config;
+} oxwc_config;
 
 #endif

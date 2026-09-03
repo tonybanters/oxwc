@@ -1,4 +1,4 @@
-#include "dwc.h"
+#include "oxwc.h"
 #include "config.h"
 #include <signal.h>
 #include <stdlib.h>
@@ -11,7 +11,7 @@
 #include <math.h>
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
-#define DWC_MIN_FLOAT_SIZE 50
+#define OXWC_MIN_FLOAT_SIZE 50
 
 /**
  * signalfd needs SIGTERM/SIGINT/SIGCHLD blocked and the blocked mask survives
@@ -24,12 +24,12 @@ static void reset_child_signals(void) {
 	signal(SIGPIPE, SIG_DFL);
 }
 
-void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll);
-void arrange_all(dwc_server *server);
-static void move_toplevel_to_output(dwc_server *server, dwc_toplevel *t, owl_output *out);
-static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating);
-static void update_workspace_states(dwc_server *server);
-static void update_workspace_clients(dwc_server *server);
+void arrange_output(oxwc_server *server, owl_output *output, bool adjust_scroll);
+void arrange_all(oxwc_server *server);
+static void move_toplevel_to_output(oxwc_server *server, oxwc_toplevel *t, owl_output *out);
+static void set_floating(oxwc_server *server, oxwc_toplevel *t, bool floating);
+static void update_workspace_states(oxwc_server *server);
+static void update_workspace_clients(oxwc_server *server);
 
 static uint64_t get_time_ms(void) {
 	struct timespec ts;
@@ -37,7 +37,7 @@ static uint64_t get_time_ms(void) {
 	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
-static dwc_output_state *get_output_state(dwc_server *server, owl_output *output) {
+static oxwc_output_state *get_output_state(oxwc_server *server, owl_output *output) {
 	for (int i = 0; i < server->output_count; i++) {
 		if (server->output_states[i].output == output) {
 			return &server->output_states[i];
@@ -46,23 +46,23 @@ static dwc_output_state *get_output_state(dwc_server *server, owl_output *output
 	return NULL;
 }
 
-static dwc_output_state *get_active_state(dwc_server *server) {
+static oxwc_output_state *get_active_state(oxwc_server *server) {
 	return get_output_state(server, server->active_output);
 }
 
-static dwc_toplevel *get_focused(dwc_server *server) {
-	dwc_output_state *state = get_active_state(server);
+static oxwc_toplevel *get_focused(oxwc_server *server) {
+	oxwc_output_state *state = get_active_state(server);
 	return state ? state->focused : NULL;
 }
 
-static int tag_count(dwc_server *server) {
+static int tag_count(oxwc_server *server) {
 	int n = server->config.tag_count;
 	if (n < 1) n = 1;
-	if (n > DWC_MAX_TAGS) n = DWC_MAX_TAGS;
+	if (n > OXWC_MAX_TAGS) n = OXWC_MAX_TAGS;
 	return n;
 }
 
-static unsigned int all_tags_mask(dwc_server *server) {
+static unsigned int all_tags_mask(oxwc_server *server) {
 	return (1u << tag_count(server)) - 1;
 }
 
@@ -70,7 +70,7 @@ static unsigned int all_tags_mask(dwc_server *server) {
  * every output has its own tagset (like dwm). the lowest selected tag owns
  * the layout settings
  */
-static int tag_index_on(dwc_server *server, dwc_output_state *state) {
+static int tag_index_on(oxwc_server *server, oxwc_output_state *state) {
 	if (!state) return 0;
 	for (int i = 0; i < tag_count(server); i++) {
 		if (state->tagset & (1u << i)) return i;
@@ -78,27 +78,27 @@ static int tag_index_on(dwc_server *server, dwc_output_state *state) {
 	return 0;
 }
 
-static dwc_tag_state *tag_state_on(dwc_server *server, dwc_output_state *state) {
-	static dwc_tag_state none;
+static oxwc_tag_state *tag_state_on(oxwc_server *server, oxwc_output_state *state) {
+	static oxwc_tag_state none;
 	if (!state) return &none;
 	return &state->tag_states[tag_index_on(server, state)];
 }
 
-static int current_tag_index(dwc_server *server) {
+static int current_tag_index(oxwc_server *server) {
 	return tag_index_on(server, get_active_state(server));
 }
 
-static dwc_tag_state *current_tag_state(dwc_server *server) {
+static oxwc_tag_state *current_tag_state(oxwc_server *server) {
 	return tag_state_on(server, get_active_state(server));
 }
 
-dwc_layout server_current_layout(dwc_server *server) {
+oxwc_layout server_current_layout(oxwc_server *server) {
 	return current_tag_state(server)->layout;
 }
 
-static void init_output_tags(dwc_server *server, dwc_output_state *state) {
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
-		dwc_tag_state *ts = &state->tag_states[i];
+static void init_output_tags(oxwc_server *server, oxwc_output_state *state) {
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
+		oxwc_tag_state *ts = &state->tag_states[i];
 		ts->layout = server->config.tag_layout_set[i]
 			? server->config.tag_layouts[i] : server->config.default_layout;
 		ts->mfact = server->config.master_factor;
@@ -110,7 +110,7 @@ static void init_output_tags(dwc_server *server, dwc_output_state *state) {
 }
 
 static void gaps_for(
-        dwc_server *server,
+        oxwc_server *server,
         int tiled_count,
         int *inner,
         int *outer
@@ -129,7 +129,7 @@ static void gaps_for(
 #define SPRING_DAMPING_RATIO 1.0
 #define SPRING_EPSILON 0.5
 
-static double spring_calc(dwc_scroll_anim *anim, double t) {
+static double spring_calc(oxwc_scroll_anim *anim, double t) {
 	double stiffness = SPRING_STIFFNESS;
 	double beta = SPRING_DAMPING_RATIO * sqrt(stiffness);
 	double x0 = anim->from - anim->to;
@@ -140,13 +140,13 @@ static double spring_calc(dwc_scroll_anim *anim, double t) {
 static int anim_tick(void *data);
 
 static void anim_start(
-        dwc_output_state *state,
-        dwc_server *server,
+        oxwc_output_state *state,
+        oxwc_server *server,
         double from,
         double to,
         double velocity
     ) {
-	state->scroll_anim = (dwc_scroll_anim){
+	state->scroll_anim = (oxwc_scroll_anim){
 		.active = true,
 		.from = from,
 		.to = to,
@@ -160,16 +160,16 @@ static void anim_start(
 	wl_event_source_timer_update(server->anim_timer, 16);
 }
 
-static void anim_stop(dwc_output_state *state) {
+static void anim_stop(oxwc_output_state *state) {
 	state->scroll_anim.active = false;
 }
 
 static int anim_tick(void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	bool any_active = false;
 
 	for (int i = 0; i < server->output_count; i++) {
-		dwc_output_state *state = &server->output_states[i];
+		oxwc_output_state *state = &server->output_states[i];
 		if (!state->scroll_anim.active) continue;
 
 		any_active = true;
@@ -197,22 +197,22 @@ static int anim_tick(void *data) {
 	return 0;
 }
 
-dwc_server *g_server = NULL;
+oxwc_server *g_server = NULL;
 
-static bool is_visible(dwc_toplevel *toplevel) {
-	dwc_output_state *state = get_output_state(toplevel->server, toplevel->output);
+static bool is_visible(oxwc_toplevel *toplevel) {
+	oxwc_output_state *state = get_output_state(toplevel->server, toplevel->output);
 	return state && (toplevel->tags & state->tagset);
 }
 
-static bool is_tiled(dwc_toplevel *toplevel) {
+static bool is_tiled(oxwc_toplevel *toplevel) {
 	return is_visible(toplevel) && !toplevel->is_fullscreen && !toplevel->is_floating;
 }
 
-static bool is_tiled_on(dwc_toplevel *toplevel, owl_output *output) {
+static bool is_tiled_on(oxwc_toplevel *toplevel, owl_output *output) {
 	return is_tiled(toplevel) && toplevel->output == output;
 }
 
-static bool is_focusable_on(dwc_toplevel *toplevel, owl_output *output) {
+static bool is_focusable_on(oxwc_toplevel *toplevel, owl_output *output) {
 	return is_visible(toplevel) && toplevel->output == output && !toplevel->is_fullscreen;
 }
 
@@ -227,8 +227,8 @@ static bool anchored_to(uint32_t anchor, uint32_t edge) {
  * pixel width of a window in the scrolling strip
  * proportion: (area_w - gap) * proportion - gap, fixed: just the fixed value
  */
-static int get_win_width(int area_w, int g, dwc_width width) {
-	if (width.type == DWC_WIDTH_FIXED) {
+static int get_win_width(int area_w, int g, oxwc_width width) {
+	if (width.type == OXWC_WIDTH_FIXED) {
 		return (int) width.value;
 	}
 	return (int)((area_w - g) * width.value - g);
@@ -237,7 +237,7 @@ static int get_win_width(int area_w, int g, dwc_width width) {
 /**
  * returns area minus panels/bars/docks/gaps/borders ('usable area')
  */
-static rect get_usable_area(dwc_server *server, owl_output *output) {
+static rect get_usable_area(oxwc_server *server, owl_output *output) {
 	if (!output) {
 		return (rect){0, 0, 0, 0};
 	}
@@ -277,25 +277,25 @@ static rect get_usable_area(dwc_server *server, owl_output *output) {
 	return area;
 }
 
-static int count_tiled_on(dwc_server *server, owl_output *output) {
+static int count_tiled_on(oxwc_server *server, owl_output *output) {
 	int n = 0;
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (is_tiled_on(t, output)) n++;
 	}
 	return n;
 }
 
 static void arrange_scroll(
-        dwc_server *server,
+        oxwc_server *server,
         owl_output *output,
-        dwc_output_state *state,
+        oxwc_output_state *state,
         rect area,
         int n,
         bool adjust_scroll
     ) {
 	int gap_inner, gap_outer;
 	gaps_for(server, n, &gap_inner, &gap_outer);
-	dwc_toplevel *t;
+	oxwc_toplevel *t;
 
 	int win_height = area.h - 2 * gap_outer;
 
@@ -362,15 +362,15 @@ static void arrange_scroll(
  * dwm style master/stack layout for one output
  */
 static void arrange_tile(
-        dwc_server *server,
+        oxwc_server *server,
         owl_output *output,
-        dwc_output_state *state,
+        oxwc_output_state *state,
         rect area,
         int n
     ) {
 	int gap_inner, gap_outer;
 	gaps_for(server, n, &gap_inner, &gap_outer);
-	dwc_tag_state *ts = tag_state_on(server, state);
+	oxwc_tag_state *ts = tag_state_on(server, state);
 	state->scroll_offset = 0;
 
 	int master_count = ts->nmaster;
@@ -401,7 +401,7 @@ static void arrange_tile(
 
 	int stack_count = n - master_count;
 	int i = 0;
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (!is_tiled_on(t, output)) continue;
 
 		bool in_master = i < master_count;
@@ -422,15 +422,15 @@ static void arrange_tile(
 	}
 }
 
-void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll) {
+void arrange_output(oxwc_server *server, owl_output *output, bool adjust_scroll) {
 	if (!output) return;
-	dwc_output_state *state = get_output_state(server, output);
+	oxwc_output_state *state = get_output_state(server, output);
 	if (!state) return;
 
 	rect area = get_usable_area(server, output);
 	if (area.w <= 0 || area.h <= 0) return;
 
-	dwc_toplevel *t;
+	oxwc_toplevel *t;
 
 	for (t = server->toplevels; t; t = t->next) {
 		if (t->output != output) continue;
@@ -469,35 +469,35 @@ void arrange_output(dwc_server *server, owl_output *output, bool adjust_scroll) 
 	int n = count_tiled_on(server, output);
 	if (n == 0) return;
 
-	if (tag_state_on(server, state)->layout == DWC_LAYOUT_TILING) {
+	if (tag_state_on(server, state)->layout == OXWC_LAYOUT_TILING) {
 		arrange_tile(server, output, state, area, n);
 	} else {
 		arrange_scroll(server, output, state, area, n, adjust_scroll);
 	}
 }
 
-void arrange_all(dwc_server *server) {
+void arrange_all(oxwc_server *server) {
 	for (int i = 0; i < server->output_count; i++) {
 		arrange_output(server, server->output_states[i].output, true);
 	}
 }
 
-void arrange(dwc_server *server) {
+void arrange(oxwc_server *server) {
 	arrange_all(server);
 }
 
-static void set_child_env(dwc_server *server) {
+static void set_child_env(oxwc_server *server) {
 	setenv("WAYLAND_DISPLAY", owl_display_get_socket(server->display), 1);
 	setenv("XDG_SESSION_TYPE", "wayland", 1);
-	setenv("XDG_CURRENT_DESKTOP", "dwc", 1);
+	setenv("XDG_CURRENT_DESKTOP", "oxwc", 1);
 	setenv("TERM", "xterm-256color", 1);
 	setenv("COLORTERM", "truecolor", 1);
-	if (server->ipc_path) setenv("DWC_SOCKET", server->ipc_path, 1);
+	if (server->ipc_path) setenv("OXWC_SOCKET", server->ipc_path, 1);
 	const char *x11 = owl_display_get_x11_display(server->display);
 	if (x11) setenv("DISPLAY", x11, 1);
 }
 
-static void spawn_cmd(dwc_server *server, const char *cmd) {
+static void spawn_cmd(oxwc_server *server, const char *cmd) {
 	if (!cmd) return;
 	if (fork() == 0) {
 		setsid();
@@ -508,22 +508,22 @@ static void spawn_cmd(dwc_server *server, const char *cmd) {
 	}
 }
 
-static void spawn_terminal(dwc_server *server) {
+static void spawn_terminal(oxwc_server *server) {
 	const char *term = server->config.terminal ? server->config.terminal : "foot";
 	spawn_cmd(server, term);
 }
 
-static void killclient(dwc_server *server) {
-	dwc_toplevel *focused = get_focused(server);
+static void killclient(oxwc_server *server) {
+	oxwc_toplevel *focused = get_focused(server);
 	if (focused) {
 		owl_window_close(focused->window);
 	}
 }
 
-static void update_workspace_states(dwc_server *server) {
-	dwc_output_state *active = get_active_state(server);
+static void update_workspace_states(oxwc_server *server) {
+	oxwc_output_state *active = get_active_state(server);
 	unsigned int tagset = active ? active->tagset : 0;
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		if (server->workspaces[i]) {
 			uint32_t state = (tagset & (1u << i)) ? OWL_WORKSPACE_STATE_ACTIVE : 0;
 			owl_workspace_set_state(server->workspaces[i], state);
@@ -532,19 +532,19 @@ static void update_workspace_states(dwc_server *server) {
 	owl_workspace_commit(server->display);
 }
 
-static void update_workspace_clients(dwc_server *server) {
-	uint32_t clients[DWC_MAX_TAGS] = {0};
+static void update_workspace_clients(oxwc_server *server) {
+	uint32_t clients[OXWC_MAX_TAGS] = {0};
 
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (t->output != server->active_output) continue;
-		for (int i = 0; i < DWC_MAX_TAGS; i++) {
+		for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 			if (t->tags & (1u << i)) {
 				clients[i]++;
 			}
 		}
 	}
 
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		if (server->workspaces[i]) {
 			owl_workspace_set_clients(server->workspaces[i], clients[i]);
 		}
@@ -556,20 +556,20 @@ static void update_workspace_clients(dwc_server *server) {
  * the bar only knows one set of tags, so it shows the ones of the output
  * that has focus
  */
-static void set_active_output(dwc_server *server, owl_output *output) {
+static void set_active_output(oxwc_server *server, owl_output *output) {
 	if (server->active_output == output) return;
 	server->active_output = output;
 	update_workspace_states(server);
 	update_workspace_clients(server);
 }
 
-static void focus_first_visible(dwc_server *server) {
-	dwc_output_state *state = get_active_state(server);
+static void focus_first_visible(oxwc_server *server) {
+	oxwc_output_state *state = get_active_state(server);
 	if (state && state->focused && is_focusable_on(state->focused, server->active_output)) {
 		owl_window_focus(state->focused->window);
 		return;
 	}
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (is_focusable_on(t, server->active_output)) {
 			toplevel_focus(t);
 			return;
@@ -578,7 +578,7 @@ static void focus_first_visible(dwc_server *server) {
 	if (state) state->focused = NULL;
 }
 
-static void set_output_tagset(dwc_server *server, dwc_output_state *state, unsigned int tagset) {
+static void set_output_tagset(oxwc_server *server, oxwc_output_state *state, unsigned int tagset) {
 	if (!state) return;
 	tagset &= all_tags_mask(server);
 	if (!tagset || tagset == state->tagset) return;
@@ -588,26 +588,26 @@ static void set_output_tagset(dwc_server *server, dwc_output_state *state, unsig
 	focus_first_visible(server);
 }
 
-static void set_tagset(dwc_server *server, unsigned int tagset) {
+static void set_tagset(oxwc_server *server, unsigned int tagset) {
 	set_output_tagset(server, get_active_state(server), tagset);
 }
 
-static void view_tag(dwc_server *server, int tag_idx) {
+static void view_tag(oxwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
-	dwc_output_state *state = get_active_state(server);
+	oxwc_output_state *state = get_active_state(server);
 	if (!state) return;
 	unsigned int tag = 1u << tag_idx;
 	set_tagset(server, tag);
 }
 
-static bool tag_has_clients(dwc_server *server, int idx) {
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+static bool tag_has_clients(oxwc_server *server, int idx) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (t->output == server->active_output && (t->tags & (1u << idx))) return true;
 	}
 	return false;
 }
 
-static void view_relative_tag(dwc_server *server, int dir, bool nonempty) {
+static void view_relative_tag(oxwc_server *server, int dir, bool nonempty) {
 	int n = tag_count(server);
 	int cur = current_tag_index(server);
 	for (int step = 1; step <= n; step++) {
@@ -619,23 +619,23 @@ static void view_relative_tag(dwc_server *server, int dir, bool nonempty) {
 	}
 }
 
-static void move_to_tag(dwc_server *server, int tag_idx) {
+static void move_to_tag(oxwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
-	dwc_toplevel *focused = get_focused(server);
+	oxwc_toplevel *focused = get_focused(server);
 	if (!focused) return;
 	focused->tags = 1u << tag_idx;
 	arrange(server);
 	update_workspace_clients(server);
 	if (!is_visible(focused)) {
-		dwc_output_state *state = get_output_state(server, focused->output);
+		oxwc_output_state *state = get_output_state(server, focused->output);
 		if (state) state->focused = NULL;
 		focus_first_visible(server);
 	}
 }
 
-static void toggle_view_tag(dwc_server *server, int tag_idx) {
+static void toggle_view_tag(oxwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
-	dwc_output_state *state = get_active_state(server);
+	oxwc_output_state *state = get_active_state(server);
 	if (!state) return;
 	unsigned int newtagset = state->tagset ^ (1u << tag_idx);
 	if (newtagset) {
@@ -643,9 +643,9 @@ static void toggle_view_tag(dwc_server *server, int tag_idx) {
 	}
 }
 
-static void toggle_tag(dwc_server *server, int tag_idx) {
+static void toggle_tag(oxwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
-	dwc_toplevel *focused = get_focused(server);
+	oxwc_toplevel *focused = get_focused(server);
 	if (!focused) return;
 	unsigned int newtags = focused->tags ^ (1u << tag_idx);
 	if (newtags) {
@@ -655,18 +655,18 @@ static void toggle_tag(dwc_server *server, int tag_idx) {
 	}
 }
 
-static void focus_next(dwc_server *server) {
-	dwc_toplevel *focused = get_focused(server);
+static void focus_next(oxwc_server *server) {
+	oxwc_toplevel *focused = get_focused(server);
 	if (!focused) {
 		focus_first_visible(server);
 		return;
 	}
-	dwc_toplevel *target = NULL;
-	for (dwc_toplevel *t = focused->next; t; t = t->next) {
+	oxwc_toplevel *target = NULL;
+	for (oxwc_toplevel *t = focused->next; t; t = t->next) {
 		if (is_focusable_on(t, focused->output)) { target = t; break; }
 	}
 	if (!target) {
-		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 			if (is_focusable_on(t, focused->output)) { target = t; break; }
 		}
 	}
@@ -676,18 +676,18 @@ static void focus_next(dwc_server *server) {
 	}
 }
 
-static void focus_prev(dwc_server *server) {
-	dwc_toplevel *focused = get_focused(server);
+static void focus_prev(oxwc_server *server) {
+	oxwc_toplevel *focused = get_focused(server);
 	if (!focused) {
 		focus_first_visible(server);
 		return;
 	}
-	dwc_toplevel *target = NULL;
-	for (dwc_toplevel *t = focused->prev; t; t = t->prev) {
+	oxwc_toplevel *target = NULL;
+	for (oxwc_toplevel *t = focused->prev; t; t = t->prev) {
 		if (is_focusable_on(t, focused->output)) { target = t; break; }
 	}
 	if (!target) {
-		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 			if (is_focusable_on(t, focused->output)) target = t;
 		}
 	}
@@ -697,7 +697,7 @@ static void focus_prev(dwc_server *server) {
 	}
 }
 
-static void list_unlink(dwc_server *server, dwc_toplevel *t) {
+static void list_unlink(oxwc_server *server, oxwc_toplevel *t) {
 	if (t->prev) t->prev->next = t->next;
 	else server->toplevels = t->next;
 	if (t->next) t->next->prev = t->prev;
@@ -705,14 +705,14 @@ static void list_unlink(dwc_server *server, dwc_toplevel *t) {
 	t->prev = NULL;
 }
 
-static void list_insert_after(dwc_toplevel *t, dwc_toplevel *target) {
+static void list_insert_after(oxwc_toplevel *t, oxwc_toplevel *target) {
 	t->prev = target;
 	t->next = target->next;
 	if (target->next) target->next->prev = t;
 	target->next = t;
 }
 
-static void list_insert_before(dwc_server *server, dwc_toplevel *t, dwc_toplevel *target) {
+static void list_insert_before(oxwc_server *server, oxwc_toplevel *t, oxwc_toplevel *target) {
 	t->next = target;
 	t->prev = target->prev;
 	if (target->prev) target->prev->next = t;
@@ -723,20 +723,20 @@ static void list_insert_before(dwc_server *server, dwc_toplevel *t, dwc_toplevel
 /**
  * moves the focused tiled window one slot along the stack, wraps at both ends
  */
-static void move_in_stack(dwc_server *server, int dir) {
-	dwc_toplevel *t = get_focused(server);
+static void move_in_stack(oxwc_server *server, int dir) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t || !is_tiled(t)) return;
 
-	dwc_toplevel *target = NULL;
+	oxwc_toplevel *target = NULL;
 	if (dir > 0) {
-		for (dwc_toplevel *o = t->next; o; o = o->next) {
+		for (oxwc_toplevel *o = t->next; o; o = o->next) {
 			if (is_tiled_on(o, t->output)) { target = o; break; }
 		}
 		if (target) {
 			list_unlink(server, t);
 			list_insert_after(t, target);
 		} else {
-			for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+			for (oxwc_toplevel *o = server->toplevels; o; o = o->next) {
 				if (o != t && is_tiled_on(o, t->output)) { target = o; break; }
 			}
 			if (!target) return;
@@ -744,14 +744,14 @@ static void move_in_stack(dwc_server *server, int dir) {
 			list_insert_before(server, t, target);
 		}
 	} else {
-		for (dwc_toplevel *o = t->prev; o; o = o->prev) {
+		for (oxwc_toplevel *o = t->prev; o; o = o->prev) {
 			if (is_tiled_on(o, t->output)) { target = o; break; }
 		}
 		if (target) {
 			list_unlink(server, t);
 			list_insert_before(server, t, target);
 		} else {
-			for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+			for (oxwc_toplevel *o = server->toplevels; o; o = o->next) {
 				if (o != t && is_tiled_on(o, t->output)) target = o;
 			}
 			if (!target) return;
@@ -762,7 +762,7 @@ static void move_in_stack(dwc_server *server, int dir) {
 	arrange(server);
 }
 
-static owl_output *output_relative(dwc_server *server, owl_output *from, int dir) {
+static owl_output *output_relative(oxwc_server *server, owl_output *from, int dir) {
 	if (server->output_count < 2) return NULL;
 	int idx = 0;
 	for (int i = 0; i < server->output_count; i++) {
@@ -772,16 +772,16 @@ static owl_output *output_relative(dwc_server *server, owl_output *from, int dir
 	return server->output_states[next].output;
 }
 
-static void move_toplevel_to_output(dwc_server *server, dwc_toplevel *t, owl_output *out) {
+static void move_toplevel_to_output(oxwc_server *server, oxwc_toplevel *t, owl_output *out) {
 	if (!t || !out || t->output == out) return;
 
-	dwc_output_state *old_state = get_output_state(server, t->output);
-	dwc_output_state *new_state = get_output_state(server, out);
+	oxwc_output_state *old_state = get_output_state(server, t->output);
+	oxwc_output_state *new_state = get_output_state(server, out);
 	owl_output *old = t->output;
 
 	if (old_state && old_state->focused == t) {
 		old_state->focused = NULL;
-		for (dwc_toplevel *o = server->toplevels; o; o = o->next) {
+		for (oxwc_toplevel *o = server->toplevels; o; o = o->next) {
 			if (o != t && is_focusable_on(o, old)) { old_state->focused = o; break; }
 		}
 	}
@@ -805,7 +805,7 @@ static void move_toplevel_to_output(dwc_server *server, dwc_toplevel *t, owl_out
 	owl_window_focus(t->window);
 }
 
-static void focus_monitor(dwc_server *server, int dir) {
+static void focus_monitor(oxwc_server *server, int dir) {
 	owl_output *out = output_relative(server, server->active_output, dir);
 	if (!out) return;
 
@@ -814,8 +814,8 @@ static void focus_monitor(dwc_server *server, int dir) {
 	arrange(server);
 }
 
-static void move_to_monitor(dwc_server *server, int dir) {
-	dwc_toplevel *t = get_focused(server);
+static void move_to_monitor(oxwc_server *server, int dir) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t) return;
 	owl_output *out = output_relative(server, t->output, dir);
 	if (!out) return;
@@ -823,43 +823,43 @@ static void move_to_monitor(dwc_server *server, int dir) {
 	arrange(server);
 }
 
-static void toggle_fullscreen(dwc_server *server) {
-	dwc_toplevel *t = get_focused(server);
+static void toggle_fullscreen(oxwc_server *server) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t) return;
 	owl_window_set_fullscreen(t->window, !t->window->fullscreen);
 }
 
-static void toggle_width(dwc_server *server, int dir) {
-	dwc_toplevel *t = get_focused(server);
+static void toggle_width(oxwc_server *server, int dir) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t || t->is_floating) return;
 
 	t->preset_index += dir;
-	if (t->preset_index >= DWC_PRESET_COUNT) t->preset_index = 0;
-	if (t->preset_index < 0) t->preset_index = DWC_PRESET_COUNT - 1;
+	if (t->preset_index >= OXWC_PRESET_COUNT) t->preset_index = 0;
+	if (t->preset_index < 0) t->preset_index = OXWC_PRESET_COUNT - 1;
 
-	t->width.type = DWC_WIDTH_PROPORTION;
-	t->width.value = dwc_width_presets[t->preset_index];
+	t->width.type = OXWC_WIDTH_PROPORTION;
+	t->width.value = oxwc_width_presets[t->preset_index];
 	arrange(server);
 }
 
-static void maximize(dwc_server *server) {
-	dwc_toplevel *t = get_focused(server);
+static void maximize(oxwc_server *server) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t || t->is_floating) return;
 
-	if (t->width.type == DWC_WIDTH_PROPORTION && t->width.value >= 0.99f) {
+	if (t->width.type == OXWC_WIDTH_PROPORTION && t->width.value >= 0.99f) {
 		t->preset_index = 1;
-		t->width.value = dwc_width_presets[1];
+		t->width.value = oxwc_width_presets[1];
 	} else {
 		t->preset_index = -1;
-		t->width.type = DWC_WIDTH_PROPORTION;
+		t->width.type = OXWC_WIDTH_PROPORTION;
 		t->width.value = 1.0f;
 	}
 	arrange(server);
 }
 
-static void set_layout(dwc_server *server, dwc_layout layout) {
-	if (layout < 0 || layout >= DWC_LAYOUT_COUNT) return;
-	dwc_output_state *active = get_active_state(server);
+static void set_layout(oxwc_server *server, oxwc_layout layout) {
+	if (layout < 0 || layout >= OXWC_LAYOUT_COUNT) return;
+	oxwc_output_state *active = get_active_state(server);
 	if (!active) return;
 	for (int i = 0; i < tag_count(server); i++) {
 		if (active->tagset & (1u << i)) active->tag_states[i].layout = layout;
@@ -871,24 +871,24 @@ static void set_layout(dwc_server *server, dwc_layout layout) {
 	arrange(server);
 }
 
-static void cycle_layout(dwc_server *server) {
-	set_layout(server, (server_current_layout(server) + 1) % DWC_LAYOUT_COUNT);
+static void cycle_layout(oxwc_server *server) {
+	set_layout(server, (server_current_layout(server) + 1) % OXWC_LAYOUT_COUNT);
 }
 
 /**
  * grows/shrinks the master area. in scrolling it resizes the focused column
  * instead (like oxwm)
  */
-static void adjust_master_factor(dwc_server *server, int percent) {
-	dwc_tag_state *ts = current_tag_state(server);
-	if (ts->layout == DWC_LAYOUT_SCROLLING) {
-		dwc_toplevel *t = get_focused(server);
+static void adjust_master_factor(oxwc_server *server, int percent) {
+	oxwc_tag_state *ts = current_tag_state(server);
+	if (ts->layout == OXWC_LAYOUT_SCROLLING) {
+		oxwc_toplevel *t = get_focused(server);
 		if (!t || t->is_floating) return;
-		float v = t->width.type == DWC_WIDTH_PROPORTION ? t->width.value : 0.5f;
+		float v = t->width.type == OXWC_WIDTH_PROPORTION ? t->width.value : 0.5f;
 		v += percent / 100.0f;
 		if (v < 0.1f) v = 0.1f;
 		if (v > 1.0f) v = 1.0f;
-		t->width.type = DWC_WIDTH_PROPORTION;
+		t->width.type = OXWC_WIDTH_PROPORTION;
 		t->width.value = v;
 		t->preset_index = -1;
 		arrange(server);
@@ -900,34 +900,34 @@ static void adjust_master_factor(dwc_server *server, int percent) {
 	arrange(server);
 }
 
-static void inc_num_master(dwc_server *server, int delta) {
-	dwc_tag_state *ts = current_tag_state(server);
+static void inc_num_master(oxwc_server *server, int delta) {
+	oxwc_tag_state *ts = current_tag_state(server);
 	ts->nmaster += delta;
 	if (ts->nmaster < 0) ts->nmaster = 0;
 	if (ts->nmaster > 16) ts->nmaster = 16;
 	arrange(server);
 }
 
-static void toggle_gaps(dwc_server *server) {
+static void toggle_gaps(oxwc_server *server) {
 	server->gaps_enabled = !server->gaps_enabled;
 	arrange(server);
 }
 
-static void place_floating(dwc_server *server, dwc_toplevel *t, rect area) {
+static void place_floating(oxwc_server *server, oxwc_toplevel *t, rect area) {
 	int w = t->float_w;
 	int h = t->float_h;
 	int x = area.x + (area.w - w) / 2;
 	int y = area.y + (area.h - h) / 2;
 	switch (server->config.floating_position) {
-	case DWC_FLOAT_TOP_LEFT: x = area.x; y = area.y; break;
-	case DWC_FLOAT_TOP_RIGHT: x = area.x + area.w - w; y = area.y; break;
-	case DWC_FLOAT_BOTTOM_LEFT: x = area.x; y = area.y + area.h - h; break;
-	case DWC_FLOAT_BOTTOM_RIGHT: x = area.x + area.w - w; y = area.y + area.h - h; break;
-	case DWC_FLOAT_TOP_CENTER: y = area.y; break;
-	case DWC_FLOAT_BOTTOM_CENTER: y = area.y + area.h - h; break;
-	case DWC_FLOAT_CENTER_LEFT: x = area.x; break;
-	case DWC_FLOAT_CENTER_RIGHT: x = area.x + area.w - w; break;
-	case DWC_FLOAT_CENTER: break;
+	case OXWC_FLOAT_TOP_LEFT: x = area.x; y = area.y; break;
+	case OXWC_FLOAT_TOP_RIGHT: x = area.x + area.w - w; y = area.y; break;
+	case OXWC_FLOAT_BOTTOM_LEFT: x = area.x; y = area.y + area.h - h; break;
+	case OXWC_FLOAT_BOTTOM_RIGHT: x = area.x + area.w - w; y = area.y + area.h - h; break;
+	case OXWC_FLOAT_TOP_CENTER: y = area.y; break;
+	case OXWC_FLOAT_BOTTOM_CENTER: y = area.y + area.h - h; break;
+	case OXWC_FLOAT_CENTER_LEFT: x = area.x; break;
+	case OXWC_FLOAT_CENTER_RIGHT: x = area.x + area.w - w; break;
+	case OXWC_FLOAT_CENTER: break;
 	}
 	t->float_x = x;
 	t->float_y = y;
@@ -937,7 +937,7 @@ static void place_floating(dwc_server *server, dwc_toplevel *t, rect area) {
  * a window that starts floating keeps its size (clamped to the usable area)
  * and is placed per floating_position
  */
-static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating) {
+static void set_floating(oxwc_server *server, oxwc_toplevel *t, bool floating) {
 	if (!t || t->is_floating == floating) return;
 	t->is_floating = floating;
 	if (!floating) return;
@@ -952,7 +952,7 @@ static void set_floating(dwc_server *server, dwc_toplevel *t, bool floating) {
 	place_floating(server, t, area);
 }
 
-static void float_in_place(dwc_server *server, dwc_toplevel *t) {
+static void float_in_place(oxwc_server *server, oxwc_toplevel *t) {
 	if (t->is_floating) return;
 	set_floating(server, t, true);
 	t->float_x = t->window->x;
@@ -962,16 +962,16 @@ static void float_in_place(dwc_server *server, dwc_toplevel *t) {
 	arrange(server);
 }
 
-static void togglefloating(dwc_server *server) {
-	dwc_toplevel *t = get_focused(server);
+static void togglefloating(oxwc_server *server) {
+	oxwc_toplevel *t = get_focused(server);
 	if (!t || t->is_fullscreen) return;
 	set_floating(server, t, !t->is_floating);
 	arrange(server);
 }
 
-static dwc_window_rule *find_window_rule(dwc_server *server, owl_window *window) {
+static oxwc_window_rule *find_window_rule(oxwc_server *server, owl_window *window) {
 	for (int i = 0; i < server->config.window_rule_count; i++) {
-		dwc_window_rule *rule = &server->config.window_rules[i];
+		oxwc_window_rule *rule = &server->config.window_rules[i];
 		if (rule->app_id && (!window->app_id || strcmp(window->app_id, rule->app_id) != 0))
 			continue;
 		if (rule->title && (!window->title || strcmp(window->title, rule->title) != 0))
@@ -984,22 +984,22 @@ static dwc_window_rule *find_window_rule(dwc_server *server, owl_window *window)
 }
 
 static void on_window_create(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = toplevel_create(server, window);
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = toplevel_create(server, window);
 	if (!toplevel) return;
 
 	window->user_data = toplevel;
 
-	dwc_window_rule *rule = find_window_rule(server, window);
+	oxwc_window_rule *rule = find_window_rule(server, window);
 	if (rule) {
 		if (rule->tag >= 1 && rule->tag <= tag_count(server)) toplevel->tags = 1u << (rule->tag - 1);
 		if (rule->floating) set_floating(server, toplevel, true);
 		if (rule->width > 0.0f) {
 			if (rule->width <= 1.0f) {
-				toplevel->width.type = DWC_WIDTH_PROPORTION;
+				toplevel->width.type = OXWC_WIDTH_PROPORTION;
 				toplevel->width.value = rule->width;
 			} else {
-				toplevel->width.type = DWC_WIDTH_FIXED;
+				toplevel->width.type = OXWC_WIDTH_FIXED;
 				toplevel->width.value = rule->width;
 			}
 			toplevel->preset_index = -1;
@@ -1021,8 +1021,8 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 }
 
 static void on_window_map(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_window_rule *rule = find_window_rule(server, window);
+	oxwc_server *server = data;
+	oxwc_window_rule *rule = find_window_rule(server, window);
 	if (rule && rule->block_screen_capture) {
 		owl_window_set_block_out_from(window, OWL_BLOCK_OUT_SCREEN_CAPTURE);
 	}
@@ -1030,8 +1030,8 @@ static void on_window_map(owl_display *display, owl_window *window, void *data) 
 }
 
 static void on_window_fullscreen(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 	if (!toplevel) return;
 
 	toplevel->is_fullscreen = window->fullscreen;
@@ -1042,8 +1042,8 @@ static void on_window_fullscreen(owl_display *display, owl_window *window, void 
 }
 
 static void on_window_destroy(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 	if (toplevel) {
 		toplevel_destroy(toplevel);
 		arrange(server);
@@ -1052,29 +1052,29 @@ static void on_window_destroy(owl_display *display, owl_window *window, void *da
 }
 
 static void on_window_request_move(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 	if (!toplevel || toplevel->is_fullscreen) return;
 
 	float_in_place(server, toplevel);
-	begin_interactive(toplevel, DWC_CURSOR_MOVE, 0);
+	begin_interactive(toplevel, OXWC_CURSOR_MOVE, 0);
 }
 
 static void on_window_request_resize(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 	if (!toplevel || toplevel->is_fullscreen) return;
 
 	float_in_place(server, toplevel);
-	begin_interactive(toplevel, DWC_CURSOR_RESIZE, window->resize_edges);
+	begin_interactive(toplevel, OXWC_CURSOR_RESIZE, window->resize_edges);
 }
 
 static void on_window_title_change(owl_display *display, owl_window *window, void *data) {
 }
 
 static void on_window_activate_request(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 	if (!toplevel) return;
 
 	if (!is_visible(toplevel)) {
@@ -1085,7 +1085,7 @@ static void on_window_activate_request(owl_display *display, owl_window *window,
 }
 
 static bool handle_test_keys(
-        dwc_server *server,
+        oxwc_server *server,
         uint32_t keysym,
         uint32_t keysym_base,
         uint32_t modifiers
@@ -1141,7 +1141,7 @@ static bool handle_test_keys(
 	}
 }
 static bool on_key_press(owl_display *display, owl_input *input, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	return handle_test_keys(server, input->keysym, input->keysym_base, input->modifiers);
 }
 
@@ -1150,21 +1150,21 @@ static bool on_key_press(owl_display *display, owl_input *input, void *data) {
  * crosses into another window, never during a scroll animation or a warp
  */
 static bool on_pointer_motion(owl_display *display, owl_input *input, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	int x = input->pointer_x;
 	int y = input->pointer_y;
 
-	if (server->cursor_mode == DWC_CURSOR_MOVE) {
+	if (server->cursor_mode == OXWC_CURSOR_MOVE) {
 		process_cursor_move(server, x, y);
 		return true;
-	} else if (server->cursor_mode == DWC_CURSOR_RESIZE) {
+	} else if (server->cursor_mode == OXWC_CURSOR_RESIZE) {
 		process_cursor_resize(server, x, y);
 		return true;
 	}
 
-	dwc_toplevel *toplevel = toplevel_at(server, x, y);
+	oxwc_toplevel *toplevel = toplevel_at(server, x, y);
 	if (toplevel) {
-		dwc_output_state *state = get_output_state(server, toplevel->output);
+		oxwc_output_state *state = get_output_state(server, toplevel->output);
 		if (state && state->scroll_anim.active) return false;
 	}
 	owl_output *out = owl_output_at(display, x, y);
@@ -1188,13 +1188,13 @@ static bool on_pointer_motion(owl_display *display, owl_input *input, void *data
 }
 
 static bool on_button_press(owl_display *display, owl_input *input, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	int x = input->pointer_x;
 	int y = input->pointer_y;
 
 	if (owl_display_popup_at(display, x, y)) return false;
 
-	dwc_toplevel *toplevel = toplevel_at(server, x, y);
+	oxwc_toplevel *toplevel = toplevel_at(server, x, y);
 	if (!toplevel) {
 		owl_output *out = owl_output_at(display, x, y);
 		if (out && out != server->active_output) {
@@ -1203,7 +1203,7 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 		return false;
 	}
 
-	dwc_output_state *state = get_output_state(server, toplevel->output);
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
 	if (!state || state->focused != toplevel || server->active_output != toplevel->output) {
 		set_active_output(server, toplevel->output);
 		toplevel_focus(toplevel);
@@ -1221,23 +1221,23 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	float_in_place(server, toplevel);
 
 	if (input->button == BTN_LEFT) {
-		begin_interactive(toplevel, DWC_CURSOR_MOVE, 0);
+		begin_interactive(toplevel, OXWC_CURSOR_MOVE, 0);
 	} else {
-		begin_interactive(toplevel, DWC_CURSOR_RESIZE, OWL_EDGE_BOTTOM | OWL_EDGE_RIGHT);
+		begin_interactive(toplevel, OXWC_CURSOR_RESIZE, OWL_EDGE_BOTTOM | OWL_EDGE_RIGHT);
 	}
 	return true;
 }
 
 static bool on_button_release(owl_display *display, owl_input *input, void *data) {
-	dwc_server *server = data;
-	if (server->cursor_mode == DWC_CURSOR_PASSTHROUGH) return false;
+	oxwc_server *server = data;
+	if (server->cursor_mode == OXWC_CURSOR_PASSTHROUGH) return false;
 	reset_cursor_mode(server);
 	return true;
 }
 
 static void on_workspace_activate(owl_display *display, owl_workspace *workspace, void *data) {
-	dwc_server *server = data;
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+	oxwc_server *server = data;
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		if (server->workspaces[i] == workspace) {
 			view_tag(server, i);
 			return;
@@ -1249,23 +1249,23 @@ static void on_workspace_deactivate(owl_display *display, owl_workspace *workspa
 }
 
 static void on_layer_surface_map(owl_display *display, owl_layer_surface *surface, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	arrange(server);
 }
 
 static void on_layer_surface_unmap(owl_display *display, owl_layer_surface *surface, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 	arrange(server);
 
-	dwc_toplevel *focused = get_focused(server);
+	oxwc_toplevel *focused = get_focused(server);
 	if (focused) {
 		owl_window_focus(focused->window);
 	}
 }
 
 static void on_render_window(owl_display *display, owl_window *window, void *data) {
-	dwc_server *server = data;
-	dwc_toplevel *toplevel = window->user_data;
+	oxwc_server *server = data;
+	oxwc_toplevel *toplevel = window->user_data;
 
 	if (!toplevel || toplevel->is_fullscreen) return;
 
@@ -1275,7 +1275,7 @@ static void on_render_window(owl_display *display, owl_window *window, void *dat
 	int h = window->height;
 	int bw = server->config.border_width;
 
-	dwc_output_state *state = get_output_state(server, toplevel->output);
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
 	bool is_focused = state && toplevel == state->focused;
 	const float *color = is_focused ? server->config.border_focused : server->config.border_unfocused;
 
@@ -1285,15 +1285,15 @@ static void on_render_window(owl_display *display, owl_window *window, void *dat
 	owl_render_rect(x + w, y, bw, h, color[0], color[1], color[2], color[3]);
 }
 
-static bool gestures_active(dwc_server *server) {
-	return server_current_layout(server) == DWC_LAYOUT_SCROLLING;
+static bool gestures_active(oxwc_server *server) {
+	return server_current_layout(server) == OXWC_LAYOUT_SCROLLING;
 }
 
 static void on_gesture_begin(owl_display *display, owl_gesture *gesture, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 
 	if (gesture->fingers == 3 && gestures_active(server)) {
-		dwc_output_state *state = get_active_state(server);
+		oxwc_output_state *state = get_active_state(server);
 		if (!state) return;
 		state->gesture_active = true;
 		state->gesture_start_offset = state->scroll_offset;
@@ -1304,10 +1304,10 @@ static void on_gesture_begin(owl_display *display, owl_gesture *gesture, void *d
 }
 
 static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 
 	if (gesture->fingers == 3) {
-		dwc_output_state *state = get_active_state(server);
+		oxwc_output_state *state = get_active_state(server);
 		if (!state || !state->output || !state->gesture_active) return;
 
 		rect area = get_usable_area(server, state->output);
@@ -1316,7 +1316,7 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 		gaps_for(server, n, &gap_inner, &gap_outer);
 
 		int total_width = gap_outer;
-		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 			if (is_tiled_on(t, state->output)) {
 				total_width += get_win_width(area.w, gap_inner, t->width) + gap_inner;
 			}
@@ -1327,15 +1327,15 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 
 		uint64_t now = get_time_ms();
 
-		if (state->gesture_history_len < DWC_GESTURE_HISTORY_SIZE) {
-			state->gesture_history[state->gesture_history_len++] = (dwc_gesture_event){
+		if (state->gesture_history_len < OXWC_GESTURE_HISTORY_SIZE) {
+			state->gesture_history[state->gesture_history_len++] = (oxwc_gesture_event){
 				.dx = gesture->dx * 2.0,
 				.timestamp_ms = now,
 			};
 		} else {
 			memmove(&state->gesture_history[0], &state->gesture_history[1],
-			        (DWC_GESTURE_HISTORY_SIZE - 1) * sizeof(dwc_gesture_event));
-			state->gesture_history[DWC_GESTURE_HISTORY_SIZE - 1] = (dwc_gesture_event){
+			        (OXWC_GESTURE_HISTORY_SIZE - 1) * sizeof(oxwc_gesture_event));
+			state->gesture_history[OXWC_GESTURE_HISTORY_SIZE - 1] = (oxwc_gesture_event){
 				.dx = gesture->dx * 2.0,
 				.timestamp_ms = now,
 			};
@@ -1350,11 +1350,11 @@ static void on_gesture_update(owl_display *display, owl_gesture *gesture, void *
 	}
 }
 
-static double calculate_gesture_velocity(dwc_output_state *state) {
+static double calculate_gesture_velocity(oxwc_output_state *state) {
 	if (state->gesture_history_len < 2) return 0.0;
 
 	uint64_t now = get_time_ms();
-	uint64_t cutoff = now - DWC_GESTURE_HISTORY_MS;
+	uint64_t cutoff = now - OXWC_GESTURE_HISTORY_MS;
 
 	double total_delta = 0.0;
 	uint64_t first_time = 0;
@@ -1362,7 +1362,7 @@ static double calculate_gesture_velocity(dwc_output_state *state) {
 	bool found_first = false;
 
 	for (int i = 0; i < state->gesture_history_len; i++) {
-		dwc_gesture_event *ev = &state->gesture_history[i];
+		oxwc_gesture_event *ev = &state->gesture_history[i];
 		if (ev->timestamp_ms >= cutoff) {
 			total_delta += ev->dx;
 			if (!found_first) {
@@ -1382,10 +1382,10 @@ static double calculate_gesture_velocity(dwc_output_state *state) {
 #define DECELERATION_TOUCHPAD 0.997
 
 static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 
 	if (gesture->fingers == 3) {
-		dwc_output_state *state = get_active_state(server);
+		oxwc_output_state *state = get_active_state(server);
 		if (!state || !state->output || !state->gesture_active) return;
 
 		state->gesture_active = false;
@@ -1399,12 +1399,12 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 		double decel = 1000.0 * log(DECELERATION_TOUCHPAD);
 		double projected_offset = state->scroll_offset - (velocity / decel);
 
-		dwc_toplevel *best = NULL;
+		oxwc_toplevel *best = NULL;
 		double best_snap = 0;
 		double best_dist = 1e9;
 		int pos = gap_outer;
 
-		for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+		for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 			if (!is_tiled_on(t, state->output)) continue;
 
 			int w = get_win_width(area.w, gap_inner, t->width);
@@ -1435,13 +1435,13 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 }
 
 static void on_output_connect(owl_display *display, owl_output *output, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 
-	if (server->output_count < DWC_MAX_OUTPUTS) {
+	if (server->output_count < OXWC_MAX_OUTPUTS) {
 		for (int i = 0; i < server->output_count; i++) {
 			if (server->output_states[i].output == output) return;
 		}
-		memset(&server->output_states[server->output_count], 0, sizeof(dwc_output_state));
+		memset(&server->output_states[server->output_count], 0, sizeof(oxwc_output_state));
 		server->output_states[server->output_count].output = output;
 		init_output_tags(server, &server->output_states[server->output_count]);
 		server->output_count++;
@@ -1455,12 +1455,12 @@ static void on_output_connect(owl_display *display, owl_output *output, void *da
 }
 
 static void on_output_disconnect(owl_display *display, owl_output *output, void *data) {
-	dwc_server *server = data;
+	oxwc_server *server = data;
 
 	for (int i = 0; i < server->output_count; i++) {
 		if (server->output_states[i].output == output) {
 			memmove(&server->output_states[i], &server->output_states[i + 1],
-			        (server->output_count - i - 1) * sizeof(dwc_output_state));
+			        (server->output_count - i - 1) * sizeof(oxwc_output_state));
 			server->output_count--;
 			break;
 		}
@@ -1471,8 +1471,8 @@ static void on_output_disconnect(owl_display *display, owl_output *output, void 
 			? server->output_states[0].output : NULL;
 	}
 
-	dwc_output_state *fallback = get_active_state(server);
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	oxwc_output_state *fallback = get_active_state(server);
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (t->output == output) {
 			t->output = server->active_output;
 			if (fallback) t->tags = fallback->tagset;
@@ -1484,7 +1484,7 @@ static void on_output_disconnect(owl_display *display, owl_output *output, void 
 	arrange(server);
 }
 
-static void init_tag_states(dwc_server *server) {
+static void init_tag_states(oxwc_server *server) {
 	for (int i = 0; i < server->output_count; i++) {
 		init_output_tags(server, &server->output_states[i]);
 	}
@@ -1495,10 +1495,10 @@ static void init_tag_states(dwc_server *server) {
  * recreates the ext-workspace list when tags change on reload
  * windows on removed tags go to the first tag
  */
-static void sync_workspaces(dwc_server *server) {
+static void sync_workspaces(oxwc_server *server) {
 	int n = tag_count(server);
 	bool changed = false;
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		owl_workspace *ws = server->workspaces[i];
 		const char *want = i < n ? server->config.tag_names[i] : NULL;
 		if ((ws == NULL) != (want == NULL)) { changed = true; break; }
@@ -1506,7 +1506,7 @@ static void sync_workspaces(dwc_server *server) {
 	}
 	if (!changed) return;
 
-	for (int i = 0; i < DWC_MAX_TAGS; i++) {
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		if (server->workspaces[i]) {
 			owl_workspace_destroy(server->workspaces[i]);
 			server->workspaces[i] = NULL;
@@ -1517,11 +1517,11 @@ static void sync_workspaces(dwc_server *server) {
 	}
 
 	unsigned int mask = all_tags_mask(server);
-	for (dwc_toplevel *t = server->toplevels; t; t = t->next) {
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
 		if (!(t->tags & mask)) t->tags = 1;
 	}
 	for (int i = 0; i < server->output_count; i++) {
-		dwc_output_state *state = &server->output_states[i];
+		oxwc_output_state *state = &server->output_states[i];
 		if (!(state->tagset & mask)) state->tagset = 1;
 	}
 
@@ -1529,13 +1529,13 @@ static void sync_workspaces(dwc_server *server) {
 	update_workspace_clients(server);
 }
 
-bool server_init(dwc_server *server, const char *config_path) {
-	memset(server, 0, sizeof(dwc_server));
+bool server_init(oxwc_server *server, const char *config_path) {
+	memset(server, 0, sizeof(oxwc_server));
 	server->ipc_fd = -1;
 
 	server->display = owl_display_create();
 	if (!server->display) {
-		fprintf(stderr, "dwc: failed to create owl display\n");
+		fprintf(stderr, "oxwc: failed to create owl display\n");
 		return false;
 	}
 
@@ -1568,13 +1568,13 @@ bool server_init(dwc_server *server, const char *config_path) {
 
 	owl_set_render_callback(server->display, on_render_window, server);
 
-	server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
+	server->cursor_mode = OXWC_CURSOR_PASSTHROUGH;
 
 	int output_count = 0;
 	owl_output **outputs = owl_display_get_outputs(server->display, &output_count);
-	server->output_count = output_count < DWC_MAX_OUTPUTS ? output_count : DWC_MAX_OUTPUTS;
+	server->output_count = output_count < OXWC_MAX_OUTPUTS ? output_count : OXWC_MAX_OUTPUTS;
 	for (int i = 0; i < server->output_count; i++) {
-		memset(&server->output_states[i], 0, sizeof(dwc_output_state));
+		memset(&server->output_states[i], 0, sizeof(oxwc_output_state));
 		server->output_states[i].output = outputs[i];
 		init_output_tags(server, &server->output_states[i]);
 	}
@@ -1587,53 +1587,53 @@ bool server_init(dwc_server *server, const char *config_path) {
 	return true;
 }
 
-void server_run(dwc_server *server, const char *startup_cmd) {
+void server_run(oxwc_server *server, const char *startup_cmd) {
 	if (!startup_cmd) {
 		startup_cmd = server->config.startup_cmd;
 	}
 	spawn_cmd(server, startup_cmd);
 
-	fprintf(stderr, "dwc: running on %s\n", owl_display_get_socket(server->display));
+	fprintf(stderr, "oxwc: running on %s\n", owl_display_get_socket(server->display));
 	owl_display_run(server->display);
 }
 
-void server_cleanup(dwc_server *server) {
+void server_cleanup(oxwc_server *server) {
 	owl_display_destroy(server->display);
 }
 
-static int focus_stack_remove(dwc_server *server, dwc_toplevel *toplevel) {
+static int focus_stack_remove(oxwc_server *server, oxwc_toplevel *toplevel) {
 	for (int i = 0; i < server->focus_stack_len; i++) {
 		if (server->focus_stack[i].toplevel == toplevel) {
 			int saved_scroll = server->focus_stack[i].scroll_offset;
 			memmove(&server->focus_stack[i], &server->focus_stack[i + 1],
-			        (server->focus_stack_len - i - 1) * sizeof(dwc_focus_entry));
+			        (server->focus_stack_len - i - 1) * sizeof(oxwc_focus_entry));
 			server->focus_stack_len--;
 			return saved_scroll;
 		}
 	}
-	dwc_output_state *state = toplevel ? get_output_state(server, toplevel->output) : NULL;
+	oxwc_output_state *state = toplevel ? get_output_state(server, toplevel->output) : NULL;
 	return state ? state->scroll_offset : 0;
 }
 
-static void focus_stack_push(dwc_server *server, dwc_toplevel *toplevel) {
+static void focus_stack_push(oxwc_server *server, oxwc_toplevel *toplevel) {
 	focus_stack_remove(server, toplevel);
 
-	if (server->focus_stack_len >= DWC_FOCUS_STACK_SIZE) {
+	if (server->focus_stack_len >= OXWC_FOCUS_STACK_SIZE) {
 		memmove(&server->focus_stack[0], &server->focus_stack[1],
-		        (DWC_FOCUS_STACK_SIZE - 1) * sizeof(dwc_focus_entry));
-		server->focus_stack_len = DWC_FOCUS_STACK_SIZE - 1;
+		        (OXWC_FOCUS_STACK_SIZE - 1) * sizeof(oxwc_focus_entry));
+		server->focus_stack_len = OXWC_FOCUS_STACK_SIZE - 1;
 	}
 
-	dwc_output_state *state = get_output_state(server, toplevel->output);
-	server->focus_stack[server->focus_stack_len++] = (dwc_focus_entry){
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
+	server->focus_stack[server->focus_stack_len++] = (oxwc_focus_entry){
 		.toplevel = toplevel,
 		.scroll_offset = state ? state->scroll_offset : 0,
 	};
 }
 
-static dwc_focus_entry *focus_stack_get_previous(dwc_server *server) {
+static oxwc_focus_entry *focus_stack_get_previous(oxwc_server *server) {
 	for (int i = server->focus_stack_len - 1; i >= 0; i--) {
-		dwc_focus_entry *entry = &server->focus_stack[i];
+		oxwc_focus_entry *entry = &server->focus_stack[i];
 		if (entry->toplevel && is_visible(entry->toplevel)) {
 			return entry;
 		}
@@ -1641,24 +1641,24 @@ static dwc_focus_entry *focus_stack_get_previous(dwc_server *server) {
 	return NULL;
 }
 
-dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window) {
-	dwc_toplevel *toplevel = calloc(1, sizeof(dwc_toplevel));
+oxwc_toplevel *toplevel_create(oxwc_server *server, owl_window *window) {
+	oxwc_toplevel *toplevel = calloc(1, sizeof(oxwc_toplevel));
 	if (!toplevel) {
 		return NULL;
 	}
 
 	toplevel->server = server;
 	toplevel->window = window;
-	dwc_output_state *active = get_active_state(server);
+	oxwc_output_state *active = get_active_state(server);
 	toplevel->tags = active ? active->tagset : 1;
 	toplevel->is_fullscreen = false;
 	toplevel->preset_index = 1;
-	toplevel->width.type = DWC_WIDTH_PROPORTION;
-	toplevel->width.value = dwc_width_presets[1];
+	toplevel->width.type = OXWC_WIDTH_PROPORTION;
+	toplevel->width.value = oxwc_width_presets[1];
 	toplevel->output = server->active_output;
 
-	dwc_output_state *state = get_output_state(server, toplevel->output);
-	dwc_toplevel *focused = state ? state->focused : NULL;
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
+	oxwc_toplevel *focused = state ? state->focused : NULL;
 
 	if (focused) {
 		toplevel->prev = focused;
@@ -1679,19 +1679,19 @@ dwc_toplevel *toplevel_create(dwc_server *server, owl_window *window) {
 	return toplevel;
 }
 
-void toplevel_destroy(dwc_toplevel *toplevel) {
+void toplevel_destroy(oxwc_toplevel *toplevel) {
 	if (!toplevel) {
 		return;
 	}
 
-	dwc_server *server = toplevel->server;
-	dwc_output_state *state = get_output_state(server, toplevel->output);
+	oxwc_server *server = toplevel->server;
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
 
 	int saved_scroll = focus_stack_remove(server, toplevel);
 
 	if (state && state->focused == toplevel) {
 		state->focused = NULL;
-		dwc_focus_entry *entry = focus_stack_get_previous(server);
+		oxwc_focus_entry *entry = focus_stack_get_previous(server);
 		if (entry && entry->toplevel->output == toplevel->output) {
 			state->focused = entry->toplevel;
 			state->scroll_offset = saved_scroll;
@@ -1705,7 +1705,7 @@ void toplevel_destroy(dwc_toplevel *toplevel) {
 	}
 	if (server->grabbed == toplevel) {
 		server->grabbed = NULL;
-		server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
+		server->cursor_mode = OXWC_CURSOR_PASSTHROUGH;
 	}
 	if (server->hovered == toplevel) server->hovered = NULL;
 
@@ -1715,13 +1715,13 @@ void toplevel_destroy(dwc_toplevel *toplevel) {
 	free(toplevel);
 }
 
-void toplevel_focus(dwc_toplevel *toplevel) {
+void toplevel_focus(oxwc_toplevel *toplevel) {
 	if (!toplevel) {
 		return;
 	}
 
-	dwc_server *server = toplevel->server;
-	dwc_output_state *state = get_output_state(server, toplevel->output);
+	oxwc_server *server = toplevel->server;
+	oxwc_output_state *state = get_output_state(server, toplevel->output);
 
 	if (state && state->focused == toplevel && toplevel->window->focused) {
 		return;
@@ -1734,7 +1734,7 @@ void toplevel_focus(dwc_toplevel *toplevel) {
 	owl_window_focus(toplevel->window);
 }
 
-static bool toplevel_contains(dwc_toplevel *toplevel, int x, int y) {
+static bool toplevel_contains(oxwc_toplevel *toplevel, int x, int y) {
 	int wx = toplevel->window->x;
 	int wy = toplevel->window->y;
 	int ww = toplevel->window->width;
@@ -1745,9 +1745,9 @@ static bool toplevel_contains(dwc_toplevel *toplevel, int x, int y) {
 /**
  * checks fullscreen first, then floating, then tiled
  */
-dwc_toplevel *toplevel_at(dwc_server *server, int x, int y) {
+oxwc_toplevel *toplevel_at(oxwc_server *server, int x, int y) {
 	owl_output *output = owl_output_at(server->display, x, y);
-	dwc_toplevel *toplevel;
+	oxwc_toplevel *toplevel;
 	for (toplevel = server->toplevels; toplevel; toplevel = toplevel->next) {
 		if (toplevel->output != output) continue;
 		if (is_visible(toplevel) && toplevel->is_fullscreen && toplevel_contains(toplevel, x, y))
@@ -1767,8 +1767,8 @@ dwc_toplevel *toplevel_at(dwc_server *server, int x, int y) {
 
 
 bool server_dispatch(
-        dwc_server *server,
-        dwc_action action,
+        oxwc_server *server,
+        oxwc_action action,
         int32_t int_arg,
         const char *str_arg
     ) {
@@ -1864,10 +1864,10 @@ bool server_dispatch(
 	return true;
 }
 
-void begin_interactive(dwc_toplevel *toplevel, dwc_cursor_mode mode, uint32_t edges) {
-	dwc_server *server = toplevel->server;
+void begin_interactive(oxwc_toplevel *toplevel, oxwc_cursor_mode mode, uint32_t edges) {
+	oxwc_server *server = toplevel->server;
 
-	if (edges == 0 && mode == DWC_CURSOR_RESIZE) {
+	if (edges == 0 && mode == OXWC_CURSOR_RESIZE) {
 		edges = OWL_EDGE_BOTTOM | OWL_EDGE_RIGHT;
 	}
 
@@ -1885,9 +1885,9 @@ void begin_interactive(dwc_toplevel *toplevel, dwc_cursor_mode mode, uint32_t ed
 	server->grab_height = toplevel->float_h;
 }
 
-void reset_cursor_mode(dwc_server *server) {
-	dwc_toplevel *toplevel = server->grabbed;
-	server->cursor_mode = DWC_CURSOR_PASSTHROUGH;
+void reset_cursor_mode(oxwc_server *server) {
+	oxwc_toplevel *toplevel = server->grabbed;
+	server->cursor_mode = OXWC_CURSOR_PASSTHROUGH;
 	server->grabbed = NULL;
 	if (!toplevel) return;
 
@@ -1900,8 +1900,8 @@ void reset_cursor_mode(dwc_server *server) {
 	arrange(server);
 }
 
-void process_cursor_move(dwc_server *server, int x, int y) {
-	dwc_toplevel *toplevel = server->grabbed;
+void process_cursor_move(oxwc_server *server, int x, int y) {
+	oxwc_toplevel *toplevel = server->grabbed;
 	if (!toplevel) {
 		return;
 	}
@@ -1913,8 +1913,8 @@ void process_cursor_move(dwc_server *server, int x, int y) {
 	owl_display_request_frame(server->display);
 }
 
-void process_cursor_resize(dwc_server *server, int x, int y) {
-	dwc_toplevel *toplevel = server->grabbed;
+void process_cursor_resize(oxwc_server *server, int x, int y) {
+	oxwc_toplevel *toplevel = server->grabbed;
 	if (!toplevel) {
 		return;
 	}
@@ -1941,13 +1941,13 @@ void process_cursor_resize(dwc_server *server, int x, int y) {
 		new_h += dy;
 	}
 
-	if (new_w < DWC_MIN_FLOAT_SIZE) {
-		if (edges & OWL_EDGE_LEFT) new_x -= DWC_MIN_FLOAT_SIZE - new_w;
-		new_w = DWC_MIN_FLOAT_SIZE;
+	if (new_w < OXWC_MIN_FLOAT_SIZE) {
+		if (edges & OWL_EDGE_LEFT) new_x -= OXWC_MIN_FLOAT_SIZE - new_w;
+		new_w = OXWC_MIN_FLOAT_SIZE;
 	}
-	if (new_h < DWC_MIN_FLOAT_SIZE) {
-		if (edges & OWL_EDGE_TOP) new_y -= DWC_MIN_FLOAT_SIZE - new_h;
-		new_h = DWC_MIN_FLOAT_SIZE;
+	if (new_h < OXWC_MIN_FLOAT_SIZE) {
+		if (edges & OWL_EDGE_TOP) new_y -= OXWC_MIN_FLOAT_SIZE - new_h;
+		new_h = OXWC_MIN_FLOAT_SIZE;
 	}
 
 	toplevel->float_x = new_x;

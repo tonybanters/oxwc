@@ -1,4 +1,4 @@
-#include "dwc.h"
+#include "oxwc.h"
 #include <getopt.h>
 #include <stdio.h>
 
@@ -25,7 +25,7 @@ int main(int argc, char *argv[]) {
 		return 0;
 	}
 
-	dwc_server server = {0};
+	oxwc_server server = {0};
 	if (!server_init(&server, config_path)) {
 		return 1;
 	}

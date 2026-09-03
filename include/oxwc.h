@@ -1,0 +1,31 @@
+#ifndef OXWC_H
+#define OXWC_H
+
+#include "types.h"
+
+bool server_init(oxwc_server *server, const char *config_path);
+void server_run(oxwc_server *server, const char *startup_cmd);
+void server_cleanup(oxwc_server *server);
+bool server_dispatch(
+        oxwc_server *server,
+        oxwc_action action,
+        int32_t int_arg,
+        const char *str_arg
+    );
+oxwc_layout server_current_layout(oxwc_server *server);
+
+oxwc_toplevel *toplevel_create(oxwc_server *server, owl_window *window);
+void toplevel_destroy(oxwc_toplevel *toplevel);
+void toplevel_focus(oxwc_toplevel *toplevel);
+oxwc_toplevel *toplevel_at(oxwc_server *server, int x, int y);
+
+void arrange(oxwc_server *server);
+
+void begin_interactive(oxwc_toplevel *toplevel, oxwc_cursor_mode mode, uint32_t edges);
+void reset_cursor_mode(oxwc_server *server);
+void process_cursor_move(oxwc_server *server, int x, int y);
+void process_cursor_resize(oxwc_server *server, int x, int y);
+
+extern oxwc_server *g_server;
+
+#endif
