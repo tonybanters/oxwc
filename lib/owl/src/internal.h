@@ -15,7 +15,7 @@
 #define OWL_MAX_LAYER_SURFACES 64
 #define OWL_MAX_DMABUF_PLANES 4
 #define OWL_MAX_DRM_FORMATS 64
-#define OWL_MAX_INPUT_DEVICES 16
+#define OWL_MAX_INPUT_DEVICES 64
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
