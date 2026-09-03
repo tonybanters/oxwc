@@ -14,6 +14,18 @@
 #include <libinput.h>
 #include <wayland-server-protocol.h>
 
+static FILE *input_log = NULL;
+static void input_debug(const char *fmt, ...) {
+    if (!input_log) input_log = fopen("/tmp/owl_input.log", "w");
+    if (input_log) {
+        va_list args;
+        va_start(args, fmt);
+        vfprintf(input_log, fmt, args);
+        va_end(args);
+        fflush(input_log);
+    }
+}
+
 typedef struct owl_keyboard {
     struct wl_resource *resource;
     struct wl_list link;
@@ -498,6 +510,30 @@ static void handle_pointer_axis(owl_display *display, struct libinput_event_poin
     }
 }
 
+static int handle_inject_command(int fd, uint32_t mask, void *data) {
+    owl_display *display = data;
+
+    char buffer[256];
+    ssize_t bytes = read(fd, buffer, sizeof(buffer) - 1);
+    if (bytes <= 0) return 0;
+    buffer[bytes] = '\0';
+
+    char *line = strtok(buffer, "\n");
+    while (line) {
+        int x, y, button, state;
+        if (sscanf(line, "motion %d %d", &x, &y) == 2) {
+            display->pointer_x = x;
+            display->pointer_y = y;
+            pointer_moved(display);
+        } else if (sscanf(line, "button %d %d", &button, &state) == 2) {
+            pointer_button(display, button,
+                state ? LIBINPUT_BUTTON_STATE_PRESSED : LIBINPUT_BUTTON_STATE_RELEASED);
+        }
+        line = strtok(NULL, "\n");
+    }
+    return 0;
+}
+
 static int handle_libinput_event(int fd, uint32_t mask, void *data) {
     owl_display *display = data;
 
@@ -598,6 +634,30 @@ static int create_keymap_fd(owl_display *display) {
 }
 
 void owl_input_init(owl_display *display) {
+    if (display->headless) {
+        display->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        if (display->xkb_context) {
+            display->xkb_keymap = xkb_keymap_new_from_names(
+                display->xkb_context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            if (display->xkb_keymap) {
+                display->xkb_state = xkb_state_new(display->xkb_keymap);
+            }
+        }
+        display->keymap_fd = create_keymap_fd(display);
+
+        const char *fifo_path = "/tmp/owl-headless-input";
+        unlink(fifo_path);
+        if (mkfifo(fifo_path, 0600) == 0) {
+            int fifo_fd = open(fifo_path, O_RDWR | O_NONBLOCK);
+            if (fifo_fd >= 0) {
+                display->headless_input_source = wl_event_loop_add_fd(display->event_loop, fifo_fd,
+                    WL_EVENT_READABLE, handle_inject_command, display);
+                fprintf(stderr, "owl: headless input fifo at %s\n", fifo_path);
+            }
+        }
+
+        return;
+    }
 
     if (!display->udev) {
         display->udev = udev_new();
@@ -659,6 +719,10 @@ void owl_input_init(owl_display *display) {
 }
 
 void owl_input_cleanup(owl_display *display) {
+    if (display->headless_input_source) {
+        wl_event_source_remove(display->headless_input_source);
+        display->headless_input_source = NULL;
+    }
     if (display->libinput_event_source) {
         wl_event_source_remove(display->libinput_event_source);
         display->libinput_event_source = NULL;
@@ -830,13 +894,20 @@ static void pointer_set_cursor(
         int32_t hotspot_x,
         int32_t hotspot_y
     ) {
+    input_debug("pointer_set_cursor: surface_resource=%p hotspot=%d,%d\n",
+                (void *)surface_resource, hotspot_x, hotspot_y);
 
     owl_pointer *pointer = wl_resource_get_user_data(resource);
+    if (!pointer || !pointer->display) {
+        input_debug("  no pointer or display\n");
+        return;
+    }
 
     owl_display *display = pointer->display;
     if (!owl_pointer_focus_is_client(display, client)) return;
 
     if (!surface_resource) {
+        input_debug("  hiding cursor\n");
         display->cursor_surface = NULL;
         display->cursor_hidden = true;
         owl_display_request_frame(display);
@@ -844,6 +915,13 @@ static void pointer_set_cursor(
     }
 
     owl_surface *cursor_surface = owl_surface_from_resource(surface_resource);
+    if (!cursor_surface) {
+        input_debug("  cursor surface not found\n");
+        return;
+    }
+
+    input_debug("  cursor surface=%p has_content=%d\n",
+                (void *)cursor_surface, cursor_surface->has_content);
 
     display->cursor_surface = cursor_surface;
     display->cursor_hotspot_x = hotspot_x;
@@ -871,6 +949,7 @@ static void pointer_destroy_handler(struct wl_resource *resource) {
 
 static void seat_get_pointer(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
     owl_display *display = wl_resource_get_user_data(resource);
+    input_debug("seat_get_pointer: client=%p id=%u\n", (void *)client, id);
 
     owl_pointer *pointer = calloc(1, sizeof(owl_pointer));
     if (!pointer) {
@@ -893,6 +972,7 @@ static void seat_get_pointer(struct wl_client *client, struct wl_resource *resou
 
 static void seat_get_keyboard(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
     owl_display *display = wl_resource_get_user_data(resource);
+    input_debug("seat_get_keyboard: client=%p id=%u\n", (void *)client, id);
 
     owl_keyboard *keyboard = calloc(1, sizeof(owl_keyboard));
     if (!keyboard) {
@@ -901,6 +981,7 @@ static void seat_get_keyboard(struct wl_client *client, struct wl_resource *reso
     }
 
     uint32_t version = wl_resource_get_version(resource);
+    input_debug("  version=%u\n", version);
     keyboard->resource = wl_resource_create(client, &wl_keyboard_interface, version, id);
     if (!keyboard->resource) {
         free(keyboard);
@@ -910,8 +991,10 @@ static void seat_get_keyboard(struct wl_client *client, struct wl_resource *reso
 
     wl_resource_set_implementation(keyboard->resource, &keyboard_interface, keyboard, keyboard_destroy_handler);
     wl_list_insert(&display->keyboards, &keyboard->link);
+    input_debug("  keyboard resource=%p\n", (void *)keyboard->resource);
 
     if (display->keymap_fd >= 0) {
+        input_debug("  sending keymap fd=%d size=%u\n", display->keymap_fd, display->keymap_size);
         wl_keyboard_send_keymap(keyboard->resource, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
                                 display->keymap_fd, display->keymap_size);
     }
@@ -919,8 +1002,10 @@ static void seat_get_keyboard(struct wl_client *client, struct wl_resource *reso
     if (version >= 4) {
         int32_t rate = display->keyboard_repeat_rate > 0 ? display->keyboard_repeat_rate : 35;
         int32_t delay = display->keyboard_repeat_delay > 0 ? display->keyboard_repeat_delay : 200;
+        input_debug("  sending repeat_info rate=%d delay=%d\n", rate, delay);
         wl_keyboard_send_repeat_info(keyboard->resource, rate, delay);
     }
+    input_debug("seat_get_keyboard done\n");
 }
 
 static void seat_get_touch(struct wl_client *client, struct wl_resource *resource, uint32_t id) {
@@ -982,14 +1067,24 @@ void owl_seat_cleanup(owl_display *display) {
 }
 
 void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
+    input_debug("owl_seat_set_keyboard_focus: surface=%p current_focus=%p\n",
+                (void *)surface, (void *)display->keyboard_focus);
+
+    if (display->keyboard_focus == surface) {
+        input_debug("  same surface, returning\n");
+        return;
+    }
 
     uint32_t serial = wl_display_next_serial(display->wayland_display);
+    input_debug("  serial=%u\n", serial);
 
     if (display->keyboard_focus) {
         struct wl_client *old_client = wl_resource_get_client(display->keyboard_focus->resource);
+        input_debug("  sending leave to old client %p\n", (void *)old_client);
         owl_keyboard *keyboard;
         wl_list_for_each(keyboard, &display->keyboards, link) {
             if (wl_resource_get_client(keyboard->resource) == old_client) {
+                input_debug("    sending leave to keyboard %p\n", (void *)keyboard->resource);
                 wl_keyboard_send_leave(keyboard->resource, serial, display->keyboard_focus->resource);
             }
         }
@@ -999,6 +1094,7 @@ void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
 
     if (surface) {
         struct wl_client *new_client = wl_resource_get_client(surface->resource);
+        input_debug("  sending enter to new client %p\n", (void *)new_client);
         struct wl_array keys;
         wl_array_init(&keys);
 
@@ -1007,19 +1103,28 @@ void owl_seat_set_keyboard_focus(owl_display *display, owl_surface *surface) {
         wl_list_for_each(keyboard, &display->keyboards, link) {
             keyboard_count++;
         }
+        input_debug("  total keyboards: %d\n", keyboard_count);
 
         wl_list_for_each(keyboard, &display->keyboards, link) {
+            input_debug("    checking keyboard %p client=%p\n",
+                        (void *)keyboard->resource,
+                        (void *)wl_resource_get_client(keyboard->resource));
             if (wl_resource_get_client(keyboard->resource) == new_client) {
+                input_debug("    sending enter to keyboard %p\n", (void *)keyboard->resource);
                 wl_keyboard_send_enter(keyboard->resource, serial, surface->resource, &keys);
+                input_debug("    enter sent\n");
             }
         }
 
         wl_array_release(&keys);
+        input_debug("  sending modifiers\n");
         owl_seat_send_modifiers(display);
+        input_debug("  modifiers sent\n");
 
         owl_selection_send_offer(display, new_client);
         owl_primary_send_offer(display, new_client);
     }
+    input_debug("owl_seat_set_keyboard_focus done\n");
 }
 
 void owl_seat_set_pointer_focus(
@@ -1031,6 +1136,9 @@ void owl_seat_set_pointer_focus(
     if (display->pointer_focus == surface) {
         return;
     }
+
+    input_debug("pointer_focus: %p -> %p at %.0f,%.0f\n",
+                (void *)display->pointer_focus, (void *)surface, x, y);
 
     uint32_t serial = wl_display_next_serial(display->wayland_display);
 
@@ -1057,6 +1165,8 @@ void owl_seat_set_pointer_focus(
         owl_pointer *pointer;
         wl_list_for_each(pointer, &display->pointers, link) {
             if (wl_resource_get_client(pointer->resource) == new_client) {
+                input_debug("  pointer enter -> resource %p surface %p\n",
+                            (void *)pointer->resource, (void *)surface->resource);
                 wl_pointer_send_enter(pointer->resource, serial, surface->resource,
                                       wl_fixed_from_double(x), wl_fixed_from_double(y));
                 if (wl_resource_get_version(pointer->resource) >= 5)

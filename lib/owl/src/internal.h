@@ -351,6 +351,8 @@ struct owl_display {
 	struct wl_event_loop *event_loop;
 	const char *socket_name;
 	bool running;
+	bool headless;
+	struct wl_event_source *headless_frame_timer;
 
 	owl_session *session;
 	int drm_fd;
@@ -423,6 +425,7 @@ struct owl_display {
 	struct wl_event_source *drm_event_source;
 	struct wl_event_source *libinput_event_source;
 	struct wl_event_source *signal_sources[2];
+	struct wl_event_source *headless_input_source;
 
 	struct wl_global *seat_global;
 	struct wl_list keyboards;

@@ -340,6 +340,7 @@ static void init_dmabuf_formats(owl_display *display) {
 }
 
 void owl_render_init(owl_display *display) {
+	if (display->headless) return;
 	if (!eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, display->egl_context)) {
 		fprintf(stderr, "owl: failed to make EGL context current for init\n");
 		return;
@@ -521,6 +522,17 @@ void owl_render_rect(
 uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 	if (!surface || !surface->current.buffer)
 		return 0;
+
+	if (display->headless) {
+		if (surface->current.buffer_type == OWL_BUFFER_SHM) {
+			owl_shm_buffer *headless_buffer = surface->current.buffer;
+			surface->texture_width = headless_buffer->width;
+			surface->texture_height = headless_buffer->height;
+			wl_buffer_send_release(headless_buffer->resource);
+		}
+		surface->current.buffer = NULL;
+		return 0;
+	}
 
 	if (surface->current.buffer_type == OWL_BUFFER_DMABUF) {
 		owl_dmabuf_buffer *buffer = surface->current.buffer;
@@ -800,6 +812,9 @@ static void render_popups(owl_display *display, owl_output *output) {
 }
 
 void owl_render_frame(owl_display *display, owl_output *output) {
+    if (!display || !output || display->headless) {
+        return;
+    }
 
     if (output->page_flip_pending || output->powered_off) {
         return;

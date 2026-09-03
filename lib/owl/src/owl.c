@@ -3395,6 +3395,24 @@ void owl_output_init(owl_display *display) {
 	xdg_output_manager_global = wl_global_create(display->wayland_display,
 		&zxdg_output_manager_v1_interface, 3, display, xdg_output_manager_bind);
 
+	if (display->headless) {
+		owl_output *output = calloc(1, sizeof(owl_output));
+		if (!output) return;
+
+		output->display = display;
+		output->width = 1920;
+		output->height = 1080;
+		output->scale = 1.0f;
+		output->name = strdup("HEADLESS-1");
+		output->wl_output_global = wl_global_create(display->wayland_display,
+			&wl_output_interface, 4, output, wl_output_bind);
+
+		display->outputs[display->output_count++] = output;
+		owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_CONNECT, output);
+		fprintf(stderr, "owl: output %s: %dx%d\n", output->name, output->width, output->height);
+		return;
+	}
+
 	scan_connectors(display);
 
 	if (!display->udev) {
@@ -3589,6 +3607,7 @@ void owl_output_set_position(owl_output *output, int x, int y) {
  * dpms on/off. no rendering while off, powering on queues a frame
  */
 void owl_output_set_power(owl_output *output, bool on) {
+	if (!output || !output->display || output->display->headless) return;
 	owl_display *display = output->display;
 	if (output->powered_off == !on) return;
 
@@ -5090,6 +5109,7 @@ static void dmabuf_bind(
 }
 
 void owl_dmabuf_init(owl_display *display) {
+	if (display->headless) return;
 	if (!display->dmabuf_import_supported) {
 		fprintf(stderr, "owl: dmabuf import not supported, skipping\n");
 		return;
@@ -5545,42 +5565,47 @@ owl_display *owl_display_create(void) {
 	display->signal_sources[1] = wl_event_loop_add_signal(display->event_loop, SIGINT, handle_signal, display);
 
 	display->drm_fd = -1;
+	display->headless = getenv("OWL_HEADLESS") != NULL;
 
-	if (!owl_session_init(display)) {
-		fprintf(stderr, "owl: failed to open seat\n");
-		wl_display_destroy(display->wayland_display);
-		free(display);
-		return NULL;
+	if (display->headless) {
+		fprintf(stderr, "owl: running headless\n");
+	} else {
+		if (!owl_session_init(display)) {
+			fprintf(stderr, "owl: failed to open seat\n");
+			wl_display_destroy(display->wayland_display);
+			free(display);
+			return NULL;
+		}
+
+		display->drm_fd = open_drm_device(display);
+		if (display->drm_fd < 0) {
+			fprintf(stderr, "owl: failed to open DRM device\n");
+			owl_session_cleanup(display);
+			wl_display_destroy(display->wayland_display);
+			free(display);
+			return NULL;
+		}
+
+		if (!init_gbm(display)) {
+			owl_session_close_device(display, display->drm_fd);
+			owl_session_cleanup(display);
+			wl_display_destroy(display->wayland_display);
+			free(display);
+			return NULL;
+		}
+
+		if (!init_egl(display)) {
+			gbm_device_destroy(display->gbm_device);
+			owl_session_close_device(display, display->drm_fd);
+			owl_session_cleanup(display);
+			wl_display_destroy(display->wayland_display);
+			free(display);
+			return NULL;
+		}
+
+		display->drm_event_source = wl_event_loop_add_fd(display->event_loop, display->drm_fd,
+			WL_EVENT_READABLE, handle_drm_event, display);
 	}
-
-	display->drm_fd = open_drm_device(display);
-	if (display->drm_fd < 0) {
-		fprintf(stderr, "owl: failed to open DRM device\n");
-		owl_session_cleanup(display);
-		wl_display_destroy(display->wayland_display);
-		free(display);
-		return NULL;
-	}
-
-	if (!init_gbm(display)) {
-		owl_session_close_device(display, display->drm_fd);
-		owl_session_cleanup(display);
-		wl_display_destroy(display->wayland_display);
-		free(display);
-		return NULL;
-	}
-
-	if (!init_egl(display)) {
-		gbm_device_destroy(display->gbm_device);
-		owl_session_close_device(display, display->drm_fd);
-		owl_session_cleanup(display);
-		wl_display_destroy(display->wayland_display);
-		free(display);
-		return NULL;
-	}
-
-	display->drm_event_source = wl_event_loop_add_fd(display->event_loop, display->drm_fd,
-		WL_EVENT_READABLE, handle_drm_event, display);
 
 	owl_output_init(display);
 	owl_input_init(display);
@@ -5636,6 +5661,8 @@ void owl_display_destroy(owl_display *display) {
 	owl_seat_cleanup(display);
 	owl_input_cleanup(display);
 	owl_output_cleanup(display);
+
+	if (display->headless_frame_timer) wl_event_source_remove(display->headless_frame_timer);
 	if (display->drm_event_source) wl_event_source_remove(display->drm_event_source);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);
@@ -5650,6 +5677,18 @@ void owl_display_destroy(owl_display *display) {
 	free(display);
 }
 
+static int headless_frame_tick(void *data) {
+	owl_display *display = data;
+
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	uint32_t time_ms = (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+
+	owl_surface_send_frame_done(display, time_ms);
+	wl_event_source_timer_update(display->headless_frame_timer, 16);
+	return 0;
+}
+
 void owl_display_run(owl_display *display) {
 	if (!display) return;
 
@@ -5657,6 +5696,12 @@ void owl_display_run(owl_display *display) {
 
 	for (int i = 0; i < display->output_count; i++) {
 		owl_render_frame(display, display->outputs[i]);
+	}
+
+	if (display->headless) {
+		display->headless_frame_timer = wl_event_loop_add_timer(display->event_loop,
+			headless_frame_tick, display);
+		wl_event_source_timer_update(display->headless_frame_timer, 16);
 	}
 
 	while (display->running) {
