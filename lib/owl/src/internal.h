@@ -15,6 +15,7 @@
 #define OWL_MAX_LAYER_SURFACES 64
 #define OWL_MAX_DMABUF_PLANES 4
 #define OWL_MAX_DRM_FORMATS 64
+#define OWL_MAX_INPUT_DEVICES 16
 
 typedef enum owl_buffer_type {
 	OWL_BUFFER_SHM,
@@ -367,6 +368,7 @@ struct owl_display {
 	int32_t keyboard_repeat_rate;
 	int32_t keyboard_repeat_delay;
 	bool xkb_custom;
+	struct libinput_device *input_devices[OWL_MAX_INPUT_DEVICES];
 	int input_device_count;
 	bool tap_to_click;
 	bool natural_scroll;

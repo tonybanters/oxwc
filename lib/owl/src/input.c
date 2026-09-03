@@ -25,6 +25,9 @@ typedef struct owl_pointer {
     owl_display *display;
 } owl_pointer;
 
+static void track_device(owl_display *display, struct libinput_device *device);
+static void untrack_device(owl_display *display, struct libinput_device *device);
+
 static uint32_t get_time_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -537,6 +540,12 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
             case LIBINPUT_EVENT_GESTURE_SWIPE_END:
                 handle_gesture_swipe(display, libinput_event_get_gesture_event(event), OWL_GESTURE_SWIPE_END);
                 break;
+            case LIBINPUT_EVENT_DEVICE_ADDED:
+                track_device(display, libinput_event_get_device(event));
+                break;
+            case LIBINPUT_EVENT_DEVICE_REMOVED:
+                untrack_device(display, libinput_event_get_device(event));
+                break;
             default:
                 break;
         }
@@ -640,6 +649,7 @@ void owl_input_init(owl_display *display) {
         enum libinput_event_type type = libinput_event_get_type(event);
         if (type == LIBINPUT_EVENT_DEVICE_ADDED) {
             struct libinput_device *device = libinput_event_get_device(event);
+            track_device(display, device);
         }
         libinput_event_destroy(event);
     }
@@ -673,6 +683,10 @@ void owl_input_cleanup(owl_display *display) {
         xkb_context_unref(display->xkb_context);
         display->xkb_context = NULL;
     }
+
+    for (int i = 0; i < display->input_device_count; i++) {
+        libinput_device_unref(display->input_devices[i]);
+    }
     display->input_device_count = 0;
 
     if (display->libinput) {
@@ -687,6 +701,100 @@ void owl_input_cleanup(owl_display *display) {
 
     free(display->accel_profile);
     display->accel_profile = NULL;
+}
+
+static void apply_device_config(owl_display *display, struct libinput_device *device) {
+    if (libinput_device_config_tap_get_finger_count(device) > 0) {
+        libinput_device_config_tap_set_enabled(device,
+            display->tap_to_click ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+    }
+    if (libinput_device_config_scroll_has_natural_scroll(device)) {
+        libinput_device_config_scroll_set_natural_scroll_enabled(device, display->natural_scroll ? 1 : 0);
+    }
+    if (display->accel_profile && libinput_device_config_accel_is_available(device)) {
+        if (strcmp(display->accel_profile, "flat") == 0) {
+            libinput_device_config_accel_set_profile(device, LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT);
+        } else if (strcmp(display->accel_profile, "adaptive") == 0) {
+            libinput_device_config_accel_set_profile(device, LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE);
+        }
+    }
+}
+
+static void track_device(owl_display *display, struct libinput_device *device) {
+    if (display->input_device_count >= OWL_MAX_INPUT_DEVICES) return;
+    display->input_devices[display->input_device_count++] = libinput_device_ref(device);
+    apply_device_config(display, device);
+}
+
+static void untrack_device(owl_display *display, struct libinput_device *device) {
+    for (int i = 0; i < display->input_device_count; i++) {
+        if (display->input_devices[i] != device) continue;
+        libinput_device_unref(device);
+        memmove(&display->input_devices[i], &display->input_devices[i + 1],
+                (display->input_device_count - i - 1) * sizeof(struct libinput_device *));
+        display->input_device_count--;
+        return;
+    }
+}
+
+void owl_set_touchpad_config(
+        owl_display *display,
+        bool tap,
+        bool natural_scroll,
+        const char *accel_profile
+    ) {
+    if (!display) return;
+    display->tap_to_click = tap;
+    display->natural_scroll = natural_scroll;
+    free(display->accel_profile);
+    display->accel_profile = accel_profile ? strdup(accel_profile) : NULL;
+    for (int i = 0; i < display->input_device_count; i++) {
+        apply_device_config(display, display->input_devices[i]);
+    }
+}
+
+/**
+ * clients get the new keymap right away, no restart needed
+ */
+void owl_set_keyboard_layout(
+        owl_display *display,
+        const char *layout,
+        const char *variant,
+        const char *options
+    ) {
+    if (!display || !display->xkb_context) return;
+    if (!layout && !variant && !options && !display->xkb_custom) return;
+
+    struct xkb_rule_names names = {
+        .rules = NULL,
+        .model = NULL,
+        .layout = layout,
+        .variant = variant,
+        .options = options,
+    };
+    struct xkb_keymap *keymap = xkb_keymap_new_from_names(display->xkb_context, &names,
+                                                          XKB_KEYMAP_COMPILE_NO_FLAGS);
+    if (!keymap) {
+        fprintf(stderr, "owl: failed to compile keymap for layout %s\n", layout ? layout : "(default)");
+        return;
+    }
+
+    if (display->xkb_state) xkb_state_unref(display->xkb_state);
+    if (display->xkb_keymap) xkb_keymap_unref(display->xkb_keymap);
+    display->xkb_keymap = keymap;
+    display->xkb_state = xkb_state_new(keymap);
+    display->modifier_state = 0;
+    display->xkb_custom = layout || variant || options;
+
+    if (display->keymap_fd >= 0) close(display->keymap_fd);
+    display->keymap_fd = create_keymap_fd(display);
+    if (display->keymap_fd < 0) return;
+
+    owl_keyboard *keyboard;
+    wl_list_for_each(keyboard, &display->keyboards, link) {
+        wl_keyboard_send_keymap(keyboard->resource, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
+                                display->keymap_fd, display->keymap_size);
+    }
 }
 
 static void keyboard_release(struct wl_client *client, struct wl_resource *resource) {

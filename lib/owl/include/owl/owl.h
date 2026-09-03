@@ -340,6 +340,18 @@ void owl_render_rect(
 void owl_set_render_callback(owl_display *display, owl_render_callback callback, void *data);
 
 void owl_set_keyboard_repeat(owl_display *display, int32_t rate, int32_t delay);
+void owl_set_keyboard_layout(
+        owl_display *display,
+        const char *layout,
+        const char *variant,
+        const char *options
+    );
+void owl_set_touchpad_config(
+        owl_display *display,
+        bool tap,
+        bool natural_scroll,
+        const char *accel_profile
+    );
 
 void owl_set_cursor_theme(owl_display *display, const char *theme, int size);
 
