@@ -2,6 +2,9 @@
 #include "config.h"
 #include "types.h"
 #include "oxwc.h"
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
 #include <owl/owl.h>
 #include <stdlib.h>
 #include <stdio.h>
