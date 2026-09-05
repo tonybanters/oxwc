@@ -111,11 +111,92 @@ static lua_Number opt_field_number(
 	return v;
 }
 
+static int push_action(
+        lua_State *L,
+        const char *name,
+        bool has_int,
+        lua_Integer int_arg,
+        const char *str_arg
+    ) {
+	lua_createtable(L, 0, 2);
+	lua_pushstring(L, name);
+	lua_setfield(L, -2, "__action");
+	if (str_arg) {
+		lua_pushstring(L, str_arg);
+		lua_setfield(L, -2, "arg");
+	} else if (has_int) {
+		lua_pushinteger(L, int_arg);
+		lua_setfield(L, -2, "arg");
+	}
+	return 1;
+}
+
+static int action_simple(lua_State *L, const char *name) {
+	return push_action(L, name, false, 0, NULL);
+}
+
+static int action_int(lua_State *L, const char *name, lua_Integer fallback) {
+	lua_Integer v = luaL_optinteger(L, 1, fallback);
+	return push_action(L, name, true, v, NULL);
+}
+
+/**
+ * joins a table into one shell command, quoting each element so spaces survive sh -c
+ */
+static void join_command(lua_State *L, int idx) {
+	idx = lua_absindex(L, idx);
+	if (lua_isstring(L, idx)) {
+		lua_pushvalue(L, idx);
+		return;
+	}
+	luaL_checktype(L, idx, LUA_TTABLE);
+	luaL_Buffer b;
+	luaL_buffinit(L, &b);
+	lua_Integer n = luaL_len(L, idx);
+	for (lua_Integer i = 1; i <= n; i++) {
+		lua_geti(L, idx, i);
+		const char *part = luaL_checkstring(L, -1);
+		if (i > 1) luaL_addchar(&b, ' ');
+		luaL_addchar(&b, '\'');
+		for (const char *p = part; *p; p++) {
+			if (*p == '\'') luaL_addstring(&b, "'\\''");
+			else luaL_addchar(&b, *p);
+		}
+		luaL_addchar(&b, '\'');
+		lua_pop(L, 1);
+	}
+	luaL_pushresult(&b);
+}
+
+static int l_spawn(lua_State *L) {
+	join_command(L, 1);
+	const char *cmd = lua_tostring(L, -1);
+	push_action(L, "spawn", false, 0, cmd);
+	return 1;
+}
+
+static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
+static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
+
+static int l_set_terminal(lua_State *L) {
+	set_string(&cfg(L)->terminal, luaL_checkstring(L, 1));
+	return 0;
+}
+
+static int l_set_modkey(lua_State *L) {
+	return 0;
+}
+
 static int l_noop(lua_State *L) {
 	return 0;
 }
 
 static const luaL_Reg oxwc_funcs[] = {
+	{"spawn", l_spawn},
+	{"spawn_terminal", l_spawn_terminal},
+	{"quit", l_quit},
+	{"set_terminal", l_set_terminal},
+	{"set_modkey", l_set_modkey},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},
