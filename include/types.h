@@ -100,6 +100,14 @@ struct oxwc_server {
 	owl_display *display;
 
 	oxwc_config config;
+	lua_State *lua;
+	char *config_path;
+	char *config_dir;
+	char *config_basename;
+	int inotify_fd;
+	int inotify_wd;
+	struct wl_event_source *config_event_source;
+	struct wl_event_source *config_reload_timer;
 
 	oxwc_toplevel *toplevels;
 	int toplevel_count;

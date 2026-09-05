@@ -6,6 +6,7 @@
 bool server_init(oxwc_server *server, const char *config_path);
 void server_run(oxwc_server *server, const char *startup_cmd);
 void server_cleanup(oxwc_server *server);
+void server_apply_config(oxwc_server *server);
 bool server_dispatch(
         oxwc_server *server,
         oxwc_action action,

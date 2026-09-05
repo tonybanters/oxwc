@@ -1529,6 +1529,13 @@ static void sync_workspaces(oxwc_server *server) {
 	update_workspace_clients(server);
 }
 
+void server_apply_config(oxwc_server *server) {
+
+	init_tag_states(server);
+	sync_workspaces(server);
+	arrange(server);
+}
+
 bool server_init(oxwc_server *server, const char *config_path) {
 	memset(server, 0, sizeof(oxwc_server));
 	server->ipc_fd = -1;
@@ -1538,6 +1545,8 @@ bool server_init(oxwc_server *server, const char *config_path) {
 		fprintf(stderr, "oxwc: failed to create owl display\n");
 		return false;
 	}
+
+	config_init(server, config_path);
 
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_CREATE, on_window_create, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
@@ -1598,6 +1607,7 @@ void server_run(oxwc_server *server, const char *startup_cmd) {
 }
 
 void server_cleanup(oxwc_server *server) {
+	config_cleanup(server);
 	owl_display_destroy(server->display);
 }
 

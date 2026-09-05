@@ -7,6 +7,7 @@
 #include <owl/owl.h>
 
 typedef struct oxwc_server oxwc_server;
+typedef struct lua_State lua_State;
 
 #define OXWC_MAX_WINDOW_RULES 64
 #define OXWC_MAX_TAGS 12
@@ -101,15 +102,27 @@ typedef struct {
 	oxwc_layout default_layout;
 	oxwc_layout tag_layouts[OXWC_MAX_TAGS];
 	bool tag_layout_set[OXWC_MAX_TAGS];
+	char *layout_symbols[OXWC_LAYOUT_COUNT];
 	float master_factor;
 	int num_master;
 	oxwc_float_position floating_position;
+
+	char *xkb_layout;
+	char *xkb_variant;
+	char *xkb_options;
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
+	char *cursor_theme;
 
 	oxwc_window_rule window_rules[OXWC_MAX_WINDOW_RULES];
 	int window_rule_count;
+	int keybind_count;
+	int output_config_count;
 } oxwc_config;
+
+bool config_init(oxwc_server *server, const char *path);
+void config_cleanup(oxwc_server *server);
+bool config_call_lua(oxwc_server *server, int ref);
 
 #endif
