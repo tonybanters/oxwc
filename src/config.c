@@ -288,6 +288,13 @@ static int l_client_move_stack(lua_State *L) {
 	return action_simple(L, dir >= 0 ? "move-next" : "move-prev");
 }
 
+static int l_tag_view(lua_State *L) { return action_int(L, "view-tag", 0); }
+static int l_tag_move_to(lua_State *L) { return action_int(L, "move-to-tag", 0); }
+static int l_tag_toggle_view(lua_State *L) { return action_int(L, "toggle-view-tag", 0); }
+static int l_tag_toggle(lua_State *L) { return action_int(L, "toggle-tag", 0); }
+static int l_tag_view_next(lua_State *L) { return action_simple(L, "view-next-tag"); }
+static int l_tag_view_prev(lua_State *L) { return action_simple(L, "view-prev-tag"); }
+
 static int l_set_terminal(lua_State *L) {
 	set_string(&cfg(L)->terminal, luaL_checkstring(L, 1));
 	return 0;
@@ -295,6 +302,24 @@ static int l_set_terminal(lua_State *L) {
 
 static int l_set_modkey(lua_State *L) {
 	cfg(L)->modkey = mods_from_table(L, 1);
+	return 0;
+}
+
+static int l_set_tags(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+	lua_Integer n = luaL_len(L, 1);
+	if (n < 1) return luaL_error(L, "set_tags needs at least one tag");
+	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
+		free(config->tag_names[i]);
+		config->tag_names[i] = NULL;
+	}
+	config->tag_count = 0;
+	for (lua_Integer i = 1; i <= n; i++) {
+		lua_geti(L, 1, i);
+		config->tag_names[config->tag_count++] = strdup(luaL_checkstring(L, -1));
+		lua_pop(L, 1);
+	}
 	return 0;
 }
 
@@ -350,6 +375,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"quit", l_quit},
 	{"set_terminal", l_set_terminal},
 	{"set_modkey", l_set_modkey},
+	{"set_tags", l_set_tags},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},
@@ -362,6 +388,16 @@ static const luaL_Reg client_funcs[] = {
 	{"toggle_floating", l_client_toggle_floating},
 	{"focus_stack", l_client_focus_stack},
 	{"move_stack", l_client_move_stack},
+	{NULL, NULL},
+};
+
+static const luaL_Reg tag_funcs[] = {
+	{"view", l_tag_view},
+	{"move_to", l_tag_move_to},
+	{"toggle_view", l_tag_toggle_view},
+	{"toggle", l_tag_toggle},
+	{"view_next", l_tag_view_next},
+	{"view_prev", l_tag_view_prev},
 	{NULL, NULL},
 };
 
@@ -379,6 +415,7 @@ static void register_module(lua_State *L, const char *name, const luaL_Reg *func
 static void register_api(lua_State *L) {
 	luaL_newlib(L, oxwc_funcs);
 	register_module(L, "client", client_funcs);
+	register_module(L, "tag", tag_funcs);
 	register_module(L, "key", key_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
