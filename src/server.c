@@ -1781,6 +1781,15 @@ bool server_dispatch(
 	case ACTION_TOGGLE_FULLSCREEN:
 		toggle_fullscreen(server);
 		break;
+	case ACTION_SET_LAYOUT:
+		if (str_arg) {
+			oxwc_layout l = config_layout_from_name(str_arg);
+			if (l == OXWC_LAYOUT_ERROR) return false;
+			set_layout(server, l);
+		} else {
+			set_layout(server, (oxwc_layout)int_arg);
+		}
+		break;
 	case ACTION_CYCLE_LAYOUT:
 		cycle_layout(server);
 		break;

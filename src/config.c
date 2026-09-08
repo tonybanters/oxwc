@@ -72,6 +72,16 @@ static const struct {
 	{"lua",                  ACTION_LUA},
 };
 
+static const char *layout_names[OXWC_LAYOUT_COUNT] = {
+	[OXWC_LAYOUT_SCROLLING] = "scrolling",
+	[OXWC_LAYOUT_TILING] = "tiling",
+};
+
+static const char *default_layout_symbols[OXWC_LAYOUT_COUNT] = {
+	[OXWC_LAYOUT_SCROLLING] = "[S]",
+	[OXWC_LAYOUT_TILING] = "[T]",
+};
+
 const char *config_action_name(oxwc_action action) {
 	for (size_t i = 0; i < sizeof(action_map)/sizeof(action_map[0]); i++) {
 		if (action_map[i].action == action) return action_map[i].name;
@@ -85,6 +95,20 @@ oxwc_action config_action_from_name(const char *name) {
 		if (strcmp(name, action_map[i].name) == 0) return action_map[i].action;
 	}
 	return ACTION_NONE;
+}
+
+const char *config_layout_name(oxwc_layout layout) {
+	if (layout < 0 || layout >= OXWC_LAYOUT_COUNT) return "unknown";
+	return layout_names[layout];
+}
+
+oxwc_layout config_layout_from_name(const char *name) {
+	if (!name) return OXWC_LAYOUT_ERROR;
+	if (strcasecmp(name, "scrolling") == 0 || strcasecmp(name, "scroll") == 0)
+		return OXWC_LAYOUT_SCROLLING;
+	if (strcasecmp(name, "tiling") == 0 || strcasecmp(name, "tile") == 0)
+		return OXWC_LAYOUT_TILING;
+	return OXWC_LAYOUT_ERROR;
 }
 
 static void set_string(char **dst, const char *value) {
@@ -110,6 +134,9 @@ static void config_set_defaults(oxwc_config *config) {
 		config->tag_names[i] = strdup(name);
 	}
 	config->default_layout = OXWC_LAYOUT_SCROLLING;
+	for (int i = 0; i < OXWC_LAYOUT_COUNT; i++) {
+		config->layout_symbols[i] = strdup(default_layout_symbols[i]);
+	}
 	config->master_factor = 0.55f;
 	config->num_master = 1;
 	config->floating_position = OXWC_FLOAT_CENTER;
@@ -275,6 +302,8 @@ static int l_spawn(lua_State *L) {
 
 static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
 static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
+static int l_set_master_factor(lua_State *L) { return action_int(L, "adjust-master-factor", 5); }
+static int l_inc_num_master(lua_State *L) { return action_int(L, "inc-num-master", 1); }
 
 static int l_client_kill(lua_State *L) { return action_simple(L, "kill"); }
 static int l_client_toggle_fullscreen(lua_State *L) { return action_simple(L, "toggle-fullscreen"); }
@@ -287,6 +316,16 @@ static int l_client_move_stack(lua_State *L) {
 	lua_Integer dir = luaL_optinteger(L, 1, 1);
 	return action_simple(L, dir >= 0 ? "move-next" : "move-prev");
 }
+
+static int l_layout_set(lua_State *L) {
+	const char *name = luaL_checkstring(L, 1);
+	oxwc_layout layout = config_layout_from_name(name);
+	if (layout == OXWC_LAYOUT_ERROR) return luaL_error(L, "unknown layout '%s'", name);
+	return push_action(L, "set-layout", true, layout, NULL);
+}
+static int l_layout_cycle(lua_State *L) { return action_simple(L, "cycle-layout"); }
+static int l_layout_cycle_width(lua_State *L) { return action_int(L, "toggle-width", 1); }
+static int l_layout_maximize(lua_State *L) { return action_simple(L, "maximize"); }
 
 static int l_tag_view(lua_State *L) { return action_int(L, "view-tag", 0); }
 static int l_tag_move_to(lua_State *L) { return action_int(L, "move-to-tag", 0); }
@@ -324,7 +363,46 @@ static int l_set_tags(lua_State *L) {
 	return 0;
 }
 
+static int l_set_layout(lua_State *L) {
+	const char *name = luaL_checkstring(L, 1);
+	oxwc_layout layout = config_layout_from_name(name);
+	if (layout == OXWC_LAYOUT_ERROR) return luaL_error(L, "unknown layout '%s'", name);
+	cfg(L)->default_layout = layout;
+	return 0;
+}
+
+static int l_set_tag_layout(lua_State *L) {
+	lua_Integer tag = luaL_checkinteger(L, 1);
+	const char *name = luaL_checkstring(L, 2);
+	oxwc_layout layout = config_layout_from_name(name);
+	if (layout == OXWC_LAYOUT_ERROR) return luaL_error(L, "unknown layout '%s'", name);
+	oxwc_config *config = cfg(L);
+	config->tag_layouts[tag - 1] = layout;
+	config->tag_layout_set[tag - 1] = true;
+	return 0;
+}
+
+static int l_set_layout_symbol(lua_State *L) {
+	const char *name = luaL_checkstring(L, 1);
+	const char *symbol = luaL_checkstring(L, 2);
+	oxwc_layout layout = config_layout_from_name(name);
+	if (layout == OXWC_LAYOUT_ERROR) return 0;
+	set_string(&cfg(L)->layout_symbols[layout], symbol);
+	return 0;
+}
+
 static int l_noop(lua_State *L) {
+	return 0;
+}
+
+static int l_layout_set_master_factor(lua_State *L) {
+	lua_Number f = luaL_checknumber(L, 1);
+	cfg(L)->master_factor = (float)f;
+	return 0;
+}
+
+static int l_layout_set_num_master(lua_State *L) {
+	cfg(L)->num_master = (int)luaL_checkinteger(L, 1);
 	return 0;
 }
 
@@ -374,9 +452,14 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
 	{"spawn_terminal", l_spawn_terminal},
 	{"quit", l_quit},
+	{"set_master_factor", l_set_master_factor},
+	{"inc_num_master", l_inc_num_master},
 	{"set_terminal", l_set_terminal},
 	{"set_modkey", l_set_modkey},
 	{"set_tags", l_set_tags},
+	{"set_layout", l_set_layout},
+	{"set_tag_layout", l_set_tag_layout},
+	{"set_layout_symbol", l_set_layout_symbol},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},
@@ -389,6 +472,16 @@ static const luaL_Reg client_funcs[] = {
 	{"toggle_floating", l_client_toggle_floating},
 	{"focus_stack", l_client_focus_stack},
 	{"move_stack", l_client_move_stack},
+	{NULL, NULL},
+};
+
+static const luaL_Reg layout_funcs[] = {
+	{"set", l_layout_set},
+	{"cycle", l_layout_cycle},
+	{"cycle_width", l_layout_cycle_width},
+	{"maximize", l_layout_maximize},
+	{"set_master_factor", l_layout_set_master_factor},
+	{"set_num_master", l_layout_set_num_master},
 	{NULL, NULL},
 };
 
@@ -407,6 +500,18 @@ static const luaL_Reg key_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg scroll_funcs[] = {
+	{"set_default_width", l_noop},
+	{"set_width_presets", l_noop},
+	{"set_gesture_enabled", l_noop},
+	{"set_gesture_fingers", l_noop},
+	{"set_gesture_speed", l_noop},
+	{"set_gesture_natural", l_noop},
+	{"set_indicator", l_noop},
+	{"set_indicator_width", l_noop},
+	{NULL, NULL},
+};
+
 static void register_module(lua_State *L, const char *name, const luaL_Reg *funcs) {
 	lua_newtable(L);
 	luaL_setfuncs(L, funcs, 0);
@@ -416,8 +521,10 @@ static void register_module(lua_State *L, const char *name, const luaL_Reg *func
 static void register_api(lua_State *L) {
 	luaL_newlib(L, oxwc_funcs);
 	register_module(L, "client", client_funcs);
+	register_module(L, "layout", layout_funcs);
 	register_module(L, "tag", tag_funcs);
 	register_module(L, "key", key_funcs);
+	register_module(L, "scroll", scroll_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
 }

@@ -148,5 +148,7 @@ void config_cleanup(oxwc_server *server);
 bool config_call_lua(oxwc_server *server, int ref);
 const char *config_action_name(oxwc_action action);
 oxwc_action config_action_from_name(const char *name);
+const char *config_layout_name(oxwc_layout layout);
+oxwc_layout config_layout_from_name(const char *name);
 
 #endif
