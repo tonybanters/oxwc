@@ -276,6 +276,18 @@ static int l_spawn(lua_State *L) {
 static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
 static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
 
+static int l_client_kill(lua_State *L) { return action_simple(L, "kill"); }
+static int l_client_toggle_fullscreen(lua_State *L) { return action_simple(L, "toggle-fullscreen"); }
+static int l_client_toggle_floating(lua_State *L) { return action_simple(L, "toggle-floating"); }
+static int l_client_focus_stack(lua_State *L) {
+	lua_Integer dir = luaL_optinteger(L, 1, 1);
+	return action_simple(L, dir >= 0 ? "focus-next" : "focus-prev");
+}
+static int l_client_move_stack(lua_State *L) {
+	lua_Integer dir = luaL_optinteger(L, 1, 1);
+	return action_simple(L, dir >= 0 ? "move-next" : "move-prev");
+}
+
 static int l_set_terminal(lua_State *L) {
 	set_string(&cfg(L)->terminal, luaL_checkstring(L, 1));
 	return 0;
@@ -344,6 +356,15 @@ static const luaL_Reg oxwc_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg client_funcs[] = {
+	{"kill", l_client_kill},
+	{"toggle_fullscreen", l_client_toggle_fullscreen},
+	{"toggle_floating", l_client_toggle_floating},
+	{"focus_stack", l_client_focus_stack},
+	{"move_stack", l_client_move_stack},
+	{NULL, NULL},
+};
+
 static const luaL_Reg key_funcs[] = {
 	{"bind", l_key_bind},
 	{NULL, NULL},
@@ -357,6 +378,7 @@ static void register_module(lua_State *L, const char *name, const luaL_Reg *func
 
 static void register_api(lua_State *L) {
 	luaL_newlib(L, oxwc_funcs);
+	register_module(L, "client", client_funcs);
 	register_module(L, "key", key_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
