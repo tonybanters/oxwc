@@ -133,6 +133,10 @@ struct oxwc_server {
 	oxwc_focus_entry focus_stack[OXWC_FOCUS_STACK_SIZE];
 	int focus_stack_len;
 
+	oxwc_keypress chord_buf[OXWC_MAX_CHORD];
+	int chord_len;
+	struct wl_event_source *chord_timer;
+
 	int ipc_fd;
 	char *ipc_path;
 };

@@ -1084,65 +1084,9 @@ static void on_window_activate_request(owl_display *display, owl_window *window,
 	arrange(server);
 }
 
-static bool handle_test_keys(
-        oxwc_server *server,
-        uint32_t keysym,
-        uint32_t keysym_base,
-        uint32_t modifiers
-    ) {
-	if (!(modifiers & OWL_MOD_ALT)) return false;
-	bool shift = modifiers & OWL_MOD_SHIFT;
-
-	if (keysym_base >= XKB_KEY_1 && keysym_base <= XKB_KEY_9) {
-		if (shift) return server_dispatch(server, ACTION_MOVE_TO_TAG, keysym_base - XKB_KEY_1, NULL);
-		return server_dispatch(server, ACTION_VIEW_TAG, keysym_base - XKB_KEY_1, NULL);
-	}
-
-	switch (xkb_keysym_to_lower(keysym)) {
-	case XKB_KEY_Return:
-		return server_dispatch(server, ACTION_SPAWN_TERMINAL, 0, NULL);
-	case XKB_KEY_q:
-		if (shift) return server_dispatch(server, ACTION_QUIT, 0, NULL);
-		return server_dispatch(server, ACTION_KILL, 0, NULL);
-	case XKB_KEY_j:
-		if (shift) return server_dispatch(server, ACTION_MOVE_NEXT, 0, NULL);
-		return server_dispatch(server, ACTION_FOCUS_NEXT, 0, NULL);
-	case XKB_KEY_k:
-		if (shift) return server_dispatch(server, ACTION_MOVE_PREV, 0, NULL);
-		return server_dispatch(server, ACTION_FOCUS_PREV, 0, NULL);
-	case XKB_KEY_h:
-		return server_dispatch(server, ACTION_ADJUST_MASTER_FACTOR, -5, NULL);
-	case XKB_KEY_l:
-		return server_dispatch(server, ACTION_ADJUST_MASTER_FACTOR, 5, NULL);
-	case XKB_KEY_i:
-		return server_dispatch(server, ACTION_INC_NUM_MASTER, 1, NULL);
-	case XKB_KEY_d:
-		return server_dispatch(server, ACTION_INC_NUM_MASTER, -1, NULL);
-	case XKB_KEY_f:
-		return server_dispatch(server, ACTION_TOGGLE_FULLSCREEN, 0, NULL);
-	case XKB_KEY_space:
-		return server_dispatch(server, ACTION_TOGGLE_FLOATING, 0, NULL);
-	case XKB_KEY_comma:
-		if (shift) return server_dispatch(server, ACTION_MOVE_TO_MONITOR, -1, NULL);
-		return server_dispatch(server, ACTION_FOCUS_MONITOR, -1, NULL);
-	case XKB_KEY_period:
-		if (shift) return server_dispatch(server, ACTION_MOVE_TO_MONITOR, 1, NULL);
-		return server_dispatch(server, ACTION_FOCUS_MONITOR, 1, NULL);
-	case XKB_KEY_g:
-		return server_dispatch(server, ACTION_TOGGLE_GAPS, 0, NULL);
-	case XKB_KEY_n:
-		return server_dispatch(server, ACTION_CYCLE_LAYOUT, 0, NULL);
-	case XKB_KEY_r:
-		return server_dispatch(server, ACTION_TOGGLE_WIDTH, 1, NULL);
-	case XKB_KEY_m:
-		return server_dispatch(server, ACTION_MAXIMIZE, 0, NULL);
-	default:
-		return false;
-	}
-}
 static bool on_key_press(owl_display *display, owl_input *input, void *data) {
 	oxwc_server *server = data;
-	return handle_test_keys(server, input->keysym, input->keysym_base, input->modifiers);
+	return handle_keybinding(server, input->keysym, input->keysym_base, input->modifiers);
 }
 
 /**
@@ -1872,6 +1816,61 @@ bool server_dispatch(
 		return false;
 	}
 	return true;
+}
+
+static void run_keybind(oxwc_server *server, oxwc_keybind *kb) {
+}
+
+/**
+ * multi key bindings are chords: presses are buffered while some chord still
+ * matches. buffer clears on timeout, a completed chord, or a miss
+ */
+bool handle_keybinding(
+        oxwc_server *server,
+        uint32_t keysym,
+        uint32_t keysym_base,
+        uint32_t modifiers
+    ) {
+	uint32_t relevant_mods = OWL_MOD_SHIFT | OWL_MOD_CTRL | OWL_MOD_ALT | OWL_MOD_SUPER;
+	uint32_t mods = modifiers & relevant_mods;
+
+	oxwc_keypress seq[OXWC_MAX_CHORD + 1];
+	int seq_len = server->chord_len;
+	memcpy(seq, server->chord_buf, seq_len * sizeof(oxwc_keypress));
+	seq[seq_len].mods = mods;
+	seq[seq_len].key = xkb_keysym_to_lower(keysym);
+	seq[seq_len].alt = keysym_base;
+	seq_len++;
+
+	bool prefix_match = false;
+	for (int i = 0; i < server->config.keybind_count; i++) {
+		oxwc_keybind *kb = &server->config.keybinds[i];
+		if (kb->key_count < seq_len) continue;
+		bool match = true;
+		for (int k = 0; k < seq_len; k++) {
+			bool key_match = kb->keys[k].key == seq[k].key || kb->keys[k].key == seq[k].alt;
+			if (!key_match || kb->keys[k].mods != seq[k].mods) {
+				match = false;
+				break;
+			}
+		}
+		if (!match) continue;
+		if (kb->key_count == seq_len) {
+			run_keybind(server, kb);
+			return true;
+		}
+		prefix_match = true;
+	}
+
+	if (prefix_match && seq_len <= OXWC_MAX_CHORD) {
+		memcpy(server->chord_buf, seq, seq_len * sizeof(oxwc_keypress));
+		server->chord_len = seq_len;
+		if (!server->chord_timer) {
+			struct wl_event_loop *loop = owl_display_get_event_loop(server->display);
+		}
+		return true;
+	}
+	return false;
 }
 
 void begin_interactive(oxwc_toplevel *toplevel, oxwc_cursor_mode mode, uint32_t edges) {

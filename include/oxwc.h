@@ -22,6 +22,13 @@ oxwc_toplevel *toplevel_at(oxwc_server *server, int x, int y);
 
 void arrange(oxwc_server *server);
 
+bool handle_keybinding(
+        oxwc_server *server,
+        uint32_t keysym,
+        uint32_t keysym_base,
+        uint32_t modifiers
+    );
+
 void begin_interactive(oxwc_toplevel *toplevel, oxwc_cursor_mode mode, uint32_t edges);
 void reset_cursor_mode(oxwc_server *server);
 void process_cursor_move(oxwc_server *server, int x, int y);

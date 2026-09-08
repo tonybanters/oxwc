@@ -20,6 +20,73 @@
 #define REGISTRY_CONFIG "oxwc.config"
 #define REGISTRY_SERVER "oxwc.server"
 
+static const struct {
+	const char *name;
+	uint32_t mod;
+} mod_map[] = {
+	{"super",   OWL_MOD_SUPER},
+	{"mod4",    OWL_MOD_SUPER},
+	{"logo",    OWL_MOD_SUPER},
+	{"alt",     OWL_MOD_ALT},
+	{"mod1",    OWL_MOD_ALT},
+	{"shift",   OWL_MOD_SHIFT},
+	{"ctrl",    OWL_MOD_CTRL},
+	{"control", OWL_MOD_CTRL},
+};
+
+static const struct {
+	const char *name;
+	oxwc_action action;
+} action_map[] = {
+	{"spawn",                ACTION_SPAWN},
+	{"spawn-terminal",       ACTION_SPAWN_TERMINAL},
+	{"kill",                 ACTION_KILL},
+	{"quit",                 ACTION_QUIT},
+	{"reload-config",        ACTION_RELOAD_CONFIG},
+	{"focus-next",           ACTION_FOCUS_NEXT},
+	{"focus-prev",           ACTION_FOCUS_PREV},
+	{"toggle-width",         ACTION_TOGGLE_WIDTH},
+	{"maximize",             ACTION_MAXIMIZE},
+	{"toggle-floating",      ACTION_TOGGLE_FLOATING},
+	{"view-tag",             ACTION_VIEW_TAG},
+	{"move-to-tag",          ACTION_MOVE_TO_TAG},
+	{"toggle-view-tag",      ACTION_TOGGLE_VIEW_TAG},
+	{"toggle-tag",           ACTION_TOGGLE_TAG},
+	{"move-next",            ACTION_MOVE_NEXT},
+	{"move-prev",            ACTION_MOVE_PREV},
+	{"focus-monitor",        ACTION_FOCUS_MONITOR},
+	{"move-to-monitor",      ACTION_MOVE_TO_MONITOR},
+	{"toggle-fullscreen",    ACTION_TOGGLE_FULLSCREEN},
+	{"set-layout",           ACTION_SET_LAYOUT},
+	{"cycle-layout",         ACTION_CYCLE_LAYOUT},
+	{"adjust-master-factor", ACTION_ADJUST_MASTER_FACTOR},
+	{"inc-num-master",       ACTION_INC_NUM_MASTER},
+	{"toggle-gaps",          ACTION_TOGGLE_GAPS},
+	{"view-next-tag",        ACTION_VIEW_NEXT_TAG},
+	{"view-prev-tag",        ACTION_VIEW_PREV_TAG},
+	{"view-next-nonempty",   ACTION_VIEW_NEXT_NONEMPTY},
+	{"view-prev-nonempty",   ACTION_VIEW_PREV_NONEMPTY},
+	{"toggle-bar",           ACTION_TOGGLE_BAR},
+	{"show-keybinds",        ACTION_SHOW_KEYBINDS},
+	{"output-power",         ACTION_OUTPUT_POWER},
+	{"lua",                  ACTION_LUA},
+};
+
+const char *config_action_name(oxwc_action action) {
+	for (size_t i = 0; i < sizeof(action_map)/sizeof(action_map[0]); i++) {
+		if (action_map[i].action == action) return action_map[i].name;
+	}
+	return "none";
+}
+
+oxwc_action config_action_from_name(const char *name) {
+	if (!name) return ACTION_NONE;
+	for (size_t i = 0; i < sizeof(action_map)/sizeof(action_map[0]); i++) {
+		if (strcmp(name, action_map[i].name) == 0) return action_map[i].action;
+	}
+	return ACTION_NONE;
+}
+
 static void set_string(char **dst, const char *value) {
 	free(*dst);
 	*dst = value ? strdup(value) : NULL;
@@ -57,6 +124,9 @@ static void config_free_strings(oxwc_config *config) {
 		free(config->window_rules[i].app_id);
 		free(config->window_rules[i].title);
 	}
+	for (int i = 0; i < config->keybind_count; i++) {
+		free(config->keybinds[i].description);
+	}
 	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		free(config->tag_names[i]);
 	}
@@ -78,6 +148,34 @@ static oxwc_config *cfg(lua_State *L) {
 	oxwc_config *config = lua_touserdata(L, -1);
 	lua_pop(L, 1);
 	return config;
+}
+
+static uint32_t mod_from_name(lua_State *L, const char *name) {
+	for (size_t i = 0; i < sizeof(mod_map)/sizeof(mod_map[0]); i++) {
+		if (strcasecmp(name, mod_map[i].name) == 0) return mod_map[i].mod;
+	}
+	return luaL_error(L, "unknown modifier '%s'", name);
+}
+
+static uint32_t mods_from_table(lua_State *L, int idx) {
+	idx = lua_absindex(L, idx);
+	if (lua_isstring(L, idx)) return mod_from_name(L, lua_tostring(L, idx));
+	luaL_checktype(L, idx, LUA_TTABLE);
+	uint32_t mods = 0;
+	lua_Integer n = luaL_len(L, idx);
+	for (lua_Integer i = 1; i <= n; i++) {
+		lua_geti(L, idx, i);
+		mods |= mod_from_name(L, luaL_checkstring(L, -1));
+		lua_pop(L, 1);
+	}
+	return mods;
+}
+
+static xkb_keysym_t keysym_from_name(lua_State *L, const char *name) {
+	xkb_keysym_t sym = xkb_keysym_from_name(name, XKB_KEYSYM_NO_FLAGS);
+	if (sym == XKB_KEY_NoSymbol) sym = xkb_keysym_from_name(name, XKB_KEYSYM_CASE_INSENSITIVE);
+	if (sym == XKB_KEY_NoSymbol) return luaL_error(L, "unknown key '%s'", name);
+	return xkb_keysym_to_lower(sym);
 }
 
 static const char *opt_field_string(lua_State *L, int idx, const char *key) {
@@ -184,10 +282,53 @@ static int l_set_terminal(lua_State *L) {
 }
 
 static int l_set_modkey(lua_State *L) {
+	cfg(L)->modkey = mods_from_table(L, 1);
 	return 0;
 }
 
 static int l_noop(lua_State *L) {
+	return 0;
+}
+
+static void read_action(lua_State *L, int idx, oxwc_keybind *bind) {
+	if (lua_isfunction(L, idx)) {
+		lua_pushvalue(L, idx);
+		bind->action = ACTION_LUA;
+		return;
+	}
+	if (lua_isstring(L, idx)) {
+		bind->action = config_action_from_name(lua_tostring(L, idx));
+		if (bind->action == ACTION_NONE || bind->action == ACTION_LUA)
+			luaL_error(L, "unknown action '%s'", lua_tostring(L, idx));
+		return;
+	}
+	if (!lua_istable(L, idx)) luaL_error(L, "action must be an oxwc action, a function or an action name");
+
+	const char *name = opt_field_string(L, idx, "__action");
+	if (!name) luaL_error(L, "table is not an oxwc action");
+	bind->action = config_action_from_name(name);
+	if (bind->action == ACTION_NONE || bind->action == ACTION_LUA) luaL_error(L, "unknown action '%s'", name);
+
+	lua_getfield(L, idx, "arg");
+	lua_pop(L, 1);
+}
+
+static oxwc_keybind *new_keybind(lua_State *L) {
+	oxwc_config *config = cfg(L);
+	if (config->keybind_count >= OXWC_MAX_KEYBINDS) luaL_error(L, "too many keybinds");
+	oxwc_keybind *bind = &config->keybinds[config->keybind_count];
+	memset(bind, 0, sizeof(*bind));
+	return bind;
+}
+
+static int l_key_bind(lua_State *L) {
+	oxwc_keybind *bind = new_keybind(L);
+	bind->keys[0].mods = mods_from_table(L, 1);
+	bind->keys[0].key = keysym_from_name(L, luaL_checkstring(L, 2));
+	bind->key_count = 1;
+	read_action(L, 3, bind);
+	if (lua_isstring(L, 4)) bind->description = strdup(lua_tostring(L, 4));
+	cfg(L)->keybind_count++;
 	return 0;
 }
 
@@ -203,6 +344,11 @@ static const luaL_Reg oxwc_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg key_funcs[] = {
+	{"bind", l_key_bind},
+	{NULL, NULL},
+};
+
 static void register_module(lua_State *L, const char *name, const luaL_Reg *funcs) {
 	lua_newtable(L);
 	luaL_setfuncs(L, funcs, 0);
@@ -211,6 +357,7 @@ static void register_module(lua_State *L, const char *name, const luaL_Reg *func
 
 static void register_api(lua_State *L) {
 	luaL_newlib(L, oxwc_funcs);
+	register_module(L, "key", key_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
 }

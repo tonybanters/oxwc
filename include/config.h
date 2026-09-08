@@ -10,7 +10,9 @@ typedef struct oxwc_server oxwc_server;
 typedef struct lua_State lua_State;
 
 #define OXWC_MAX_WINDOW_RULES 64
+#define OXWC_MAX_KEYBINDS 128
 #define OXWC_MAX_TAGS 12
+#define OXWC_MAX_CHORD 4
 
 typedef enum {
 	ACTION_NONE,
@@ -69,6 +71,24 @@ typedef enum {
 } oxwc_float_position;
 
 typedef struct {
+	uint32_t mods;
+	xkb_keysym_t key;
+	xkb_keysym_t alt;
+} oxwc_keypress;
+
+typedef struct {
+	oxwc_keypress keys[OXWC_MAX_CHORD];
+	int key_count;
+	oxwc_action action;
+	union {
+		char *cmd;
+		int32_t i;
+		int ref;
+	} arg;
+	char *description;
+} oxwc_keybind;
+
+typedef struct {
 	char *app_id;
 	char *title;
 	bool block_screen_capture;
@@ -117,6 +137,8 @@ typedef struct {
 
 	oxwc_window_rule window_rules[OXWC_MAX_WINDOW_RULES];
 	int window_rule_count;
+
+	oxwc_keybind keybinds[OXWC_MAX_KEYBINDS];
 	int keybind_count;
 	int output_config_count;
 } oxwc_config;
@@ -124,5 +146,7 @@ typedef struct {
 bool config_init(oxwc_server *server, const char *path);
 void config_cleanup(oxwc_server *server);
 bool config_call_lua(oxwc_server *server, int ref);
+const char *config_action_name(oxwc_action action);
+oxwc_action config_action_from_name(const char *name);
 
 #endif
