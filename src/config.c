@@ -310,6 +310,7 @@ static int l_set_tags(lua_State *L) {
 	oxwc_config *config = cfg(L);
 	lua_Integer n = luaL_len(L, 1);
 	if (n < 1) return luaL_error(L, "set_tags needs at least one tag");
+	if (n > OXWC_MAX_TAGS) return luaL_error(L, "at most %d tags are supported", OXWC_MAX_TAGS);
 	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		free(config->tag_names[i]);
 		config->tag_names[i] = NULL;
