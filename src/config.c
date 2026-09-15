@@ -499,6 +499,7 @@ static int l_rule_add(lua_State *L) {
 	if (!app_id) app_id = opt_field_string(L, 1, "class");
 	if (!app_id) app_id = opt_field_string(L, 1, "instance");
 	const char *title = opt_field_string(L, 1, "title");
+	if (!app_id && !title) return luaL_error(L, "a rule needs app_id or title");
 
 	oxwc_window_rule *wr = &config->window_rules[config->window_rule_count++];
 	memset(wr, 0, sizeof(*wr));
