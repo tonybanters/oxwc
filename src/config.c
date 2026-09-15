@@ -116,6 +116,17 @@ static void set_string(char **dst, const char *value) {
 	*dst = value ? strdup(value) : NULL;
 }
 
+static bool parse_color(const char *str, float *out) {
+	if (!str || str[0] != '#' || strlen(str) != 7) return false;
+	unsigned int r, g, b;
+	if (sscanf(str + 1, "%02x%02x%02x", &r, &g, &b) != 3) return false;
+	out[0] = r / 255.0f;
+	out[1] = g / 255.0f;
+	out[2] = b / 255.0f;
+	out[3] = 1.0f;
+	return true;
+}
+
 static void config_set_defaults(oxwc_config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gap_inner = 5;
@@ -123,6 +134,8 @@ static void config_set_defaults(oxwc_config *config) {
 	config->smart_gaps = false;
 	config->gaps_enabled = true;
 	config->border_width = 2;
+	parse_color("#929dcc", config->border_focused);
+	parse_color("#4d4d4d", config->border_unfocused);
 	config->repeat_rate = 35;
 	config->repeat_delay = 200;
 	config->modkey = OWL_MOD_SUPER;
@@ -302,6 +315,7 @@ static int l_spawn(lua_State *L) {
 
 static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
 static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
+static int l_toggle_gaps(lua_State *L) { return action_simple(L, "toggle-gaps"); }
 static int l_set_master_factor(lua_State *L) { return action_int(L, "adjust-master-factor", 5); }
 static int l_inc_num_master(lua_State *L) { return action_int(L, "inc-num-master", 1); }
 
@@ -396,6 +410,50 @@ static int l_noop(lua_State *L) {
 	return 0;
 }
 
+static int l_border_set_width(lua_State *L) {
+	cfg(L)->border_width = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+static int l_border_set_focused_color(lua_State *L) {
+	const char *s = luaL_checkstring(L, 1);
+	if (!parse_color(s, cfg(L)->border_focused)) return luaL_error(L, "bad color '%s', expected #rrggbb", s);
+	return 0;
+}
+
+static int l_border_set_unfocused_color(lua_State *L) {
+	const char *s = luaL_checkstring(L, 1);
+	if (!parse_color(s, cfg(L)->border_unfocused)) return luaL_error(L, "bad color '%s', expected #rrggbb", s);
+	return 0;
+}
+
+static int l_gaps_set_inner(lua_State *L) {
+	cfg(L)->gap_inner = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+static int l_gaps_set_outer(lua_State *L) {
+	cfg(L)->gap_outer = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+static int l_gaps_set(lua_State *L) {
+	oxwc_config *config = cfg(L);
+	config->gap_inner = (int)luaL_checkinteger(L, 1);
+	config->gap_outer = (int)luaL_optinteger(L, 2, config->gap_inner);
+	return 0;
+}
+
+static int l_gaps_set_smart(lua_State *L) {
+	cfg(L)->smart_gaps = lua_toboolean(L, 1);
+	return 0;
+}
+
+static int l_gaps_set_enabled(lua_State *L) {
+	cfg(L)->gaps_enabled = lua_toboolean(L, 1);
+	return 0;
+}
+
 static int l_layout_set_master_factor(lua_State *L) {
 	lua_Number f = luaL_checknumber(L, 1);
 	if (f <= 0.05 || f >= 0.95) return luaL_error(L, "master factor must be between 0.05 and 0.95");
@@ -454,6 +512,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
 	{"spawn_terminal", l_spawn_terminal},
 	{"quit", l_quit},
+	{"toggle_gaps", l_toggle_gaps},
 	{"set_master_factor", l_set_master_factor},
 	{"inc_num_master", l_inc_num_master},
 	{"set_terminal", l_set_terminal},
@@ -497,6 +556,22 @@ static const luaL_Reg tag_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg border_funcs[] = {
+	{"set_width", l_border_set_width},
+	{"set_focused_color", l_border_set_focused_color},
+	{"set_unfocused_color", l_border_set_unfocused_color},
+	{NULL, NULL},
+};
+
+static const luaL_Reg gaps_funcs[] = {
+	{"set", l_gaps_set},
+	{"set_inner", l_gaps_set_inner},
+	{"set_outer", l_gaps_set_outer},
+	{"set_smart", l_gaps_set_smart},
+	{"set_enabled", l_gaps_set_enabled},
+	{NULL, NULL},
+};
+
 static const luaL_Reg key_funcs[] = {
 	{"bind", l_key_bind},
 	{NULL, NULL},
@@ -525,6 +600,8 @@ static void register_api(lua_State *L) {
 	register_module(L, "client", client_funcs);
 	register_module(L, "layout", layout_funcs);
 	register_module(L, "tag", tag_funcs);
+	register_module(L, "border", border_funcs);
+	register_module(L, "gaps", gaps_funcs);
 	register_module(L, "key", key_funcs);
 	register_module(L, "scroll", scroll_funcs);
 	lua_setfield(L, -2, "bar");
