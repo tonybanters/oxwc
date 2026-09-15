@@ -374,6 +374,7 @@ static int l_set_layout(lua_State *L) {
 static int l_set_tag_layout(lua_State *L) {
 	lua_Integer tag = luaL_checkinteger(L, 1);
 	const char *name = luaL_checkstring(L, 2);
+	if (tag < 1 || tag > OXWC_MAX_TAGS) return luaL_error(L, "tag index %d out of range", (int)tag);
 	oxwc_layout layout = config_layout_from_name(name);
 	if (layout == OXWC_LAYOUT_ERROR) return luaL_error(L, "unknown layout '%s'", name);
 	oxwc_config *config = cfg(L);
