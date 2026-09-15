@@ -398,6 +398,7 @@ static int l_noop(lua_State *L) {
 
 static int l_layout_set_master_factor(lua_State *L) {
 	lua_Number f = luaL_checknumber(L, 1);
+	if (f <= 0.05 || f >= 0.95) return luaL_error(L, "master factor must be between 0.05 and 0.95");
 	cfg(L)->master_factor = (float)f;
 	return 0;
 }
