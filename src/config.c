@@ -348,6 +348,9 @@ static int l_tag_toggle(lua_State *L) { return action_int(L, "toggle-tag", 0); }
 static int l_tag_view_next(lua_State *L) { return action_simple(L, "view-next-tag"); }
 static int l_tag_view_prev(lua_State *L) { return action_simple(L, "view-prev-tag"); }
 
+static int l_monitor_focus(lua_State *L) { return action_int(L, "focus-monitor", 1); }
+static int l_monitor_tag(lua_State *L) { return action_int(L, "move-to-monitor", 1); }
+
 static int l_set_terminal(lua_State *L) {
 	set_string(&cfg(L)->terminal, luaL_checkstring(L, 1));
 	return 0;
@@ -556,6 +559,12 @@ static const luaL_Reg tag_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg monitor_funcs[] = {
+	{"focus", l_monitor_focus},
+	{"tag", l_monitor_tag},
+	{NULL, NULL},
+};
+
 static const luaL_Reg border_funcs[] = {
 	{"set_width", l_border_set_width},
 	{"set_focused_color", l_border_set_focused_color},
@@ -600,6 +609,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "client", client_funcs);
 	register_module(L, "layout", layout_funcs);
 	register_module(L, "tag", tag_funcs);
+	register_module(L, "monitor", monitor_funcs);
 	register_module(L, "border", border_funcs);
 	register_module(L, "gaps", gaps_funcs);
 	register_module(L, "key", key_funcs);
