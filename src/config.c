@@ -409,6 +409,28 @@ static int l_set_layout_symbol(lua_State *L) {
 	return 0;
 }
 
+static int l_set_floating_position(lua_State *L) {
+	static const struct { const char *name; oxwc_float_position pos; } table[] = {
+		{"center", OXWC_FLOAT_CENTER},
+		{"top-left", OXWC_FLOAT_TOP_LEFT}, {"top_left", OXWC_FLOAT_TOP_LEFT},
+		{"top-right", OXWC_FLOAT_TOP_RIGHT}, {"top_right", OXWC_FLOAT_TOP_RIGHT},
+		{"bottom-left", OXWC_FLOAT_BOTTOM_LEFT}, {"bottom_left", OXWC_FLOAT_BOTTOM_LEFT},
+		{"bottom-right", OXWC_FLOAT_BOTTOM_RIGHT}, {"bottom_right", OXWC_FLOAT_BOTTOM_RIGHT},
+		{"top-center", OXWC_FLOAT_TOP_CENTER}, {"top_center", OXWC_FLOAT_TOP_CENTER},
+		{"bottom-center", OXWC_FLOAT_BOTTOM_CENTER}, {"bottom_center", OXWC_FLOAT_BOTTOM_CENTER},
+		{"center-left", OXWC_FLOAT_CENTER_LEFT}, {"center_left", OXWC_FLOAT_CENTER_LEFT},
+		{"center-right", OXWC_FLOAT_CENTER_RIGHT}, {"center_right", OXWC_FLOAT_CENTER_RIGHT},
+	};
+	const char *name = luaL_checkstring(L, 1);
+	for (size_t i = 0; i < sizeof(table)/sizeof(table[0]); i++) {
+		if (strcasecmp(name, table[i].name) == 0) {
+			cfg(L)->floating_position = table[i].pos;
+			return 0;
+		}
+	}
+	return luaL_error(L, "unknown floating position '%s'", name);
+}
+
 static int l_noop(lua_State *L) {
 	return 0;
 }
@@ -469,6 +491,28 @@ static int l_layout_set_num_master(lua_State *L) {
 	return 0;
 }
 
+static int l_rule_add(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+
+	const char *app_id = opt_field_string(L, 1, "app_id");
+	if (!app_id) app_id = opt_field_string(L, 1, "class");
+	if (!app_id) app_id = opt_field_string(L, 1, "instance");
+	const char *title = opt_field_string(L, 1, "title");
+
+	oxwc_window_rule *wr = &config->window_rules[config->window_rule_count++];
+	memset(wr, 0, sizeof(*wr));
+	if (app_id) wr->app_id = strdup(app_id);
+	if (title) wr->title = strdup(title);
+	wr->floating = opt_field_bool(L, 1, "floating", false);
+	wr->fullscreen = opt_field_bool(L, 1, "fullscreen", false);
+	wr->focus = opt_field_bool(L, 1, "focus", false);
+	wr->block_screen_capture = opt_field_bool(L, 1, "block_screen_capture", false);
+	wr->tag = (int)opt_field_number(L, 1, "tag", 0);
+	wr->width = (float)opt_field_number(L, 1, "width", 0);
+	return 0;
+}
+
 static void read_action(lua_State *L, int idx, oxwc_keybind *bind) {
 	if (lua_isfunction(L, idx)) {
 		lua_pushvalue(L, idx);
@@ -524,6 +568,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_layout", l_set_layout},
 	{"set_tag_layout", l_set_tag_layout},
 	{"set_layout_symbol", l_set_layout_symbol},
+	{"set_floating_position", l_set_floating_position},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},
@@ -581,6 +626,11 @@ static const luaL_Reg gaps_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg rule_funcs[] = {
+	{"add", l_rule_add},
+	{NULL, NULL},
+};
+
 static const luaL_Reg key_funcs[] = {
 	{"bind", l_key_bind},
 	{NULL, NULL},
@@ -612,6 +662,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "monitor", monitor_funcs);
 	register_module(L, "border", border_funcs);
 	register_module(L, "gaps", gaps_funcs);
+	register_module(L, "rule", rule_funcs);
 	register_module(L, "key", key_funcs);
 	register_module(L, "scroll", scroll_funcs);
 	lua_setfield(L, -2, "bar");
