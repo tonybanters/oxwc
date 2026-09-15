@@ -431,6 +431,20 @@ static int l_set_floating_position(lua_State *L) {
 	return luaL_error(L, "unknown floating position '%s'", name);
 }
 
+static int l_set_repeat_rate(lua_State *L) {
+	oxwc_config *config = cfg(L);
+	config->repeat_rate = (int)luaL_checkinteger(L, 1);
+	config->repeat_delay = (int)luaL_optinteger(L, 2, config->repeat_delay);
+	return 0;
+}
+
+static int l_set_cursor_theme(lua_State *L) {
+	oxwc_config *config = cfg(L);
+	if (!lua_isnoneornil(L, 1)) set_string(&config->cursor_theme, luaL_checkstring(L, 1));
+	if (!lua_isnoneornil(L, 2)) config->cursor_size = (int)luaL_checkinteger(L, 2);
+	return 0;
+}
+
 static int l_noop(lua_State *L) {
 	return 0;
 }
@@ -488,6 +502,32 @@ static int l_layout_set_master_factor(lua_State *L) {
 
 static int l_layout_set_num_master(lua_State *L) {
 	cfg(L)->num_master = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+static int l_input_keyboard(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+	const char *s;
+	if ((s = opt_field_string(L, 1, "layout"))) set_string(&config->xkb_layout, s);
+	if ((s = opt_field_string(L, 1, "variant"))) set_string(&config->xkb_variant, s);
+	if ((s = opt_field_string(L, 1, "options"))) set_string(&config->xkb_options, s);
+	lua_getfield(L, 1, "repeat_rate");
+	if (lua_isinteger(L, -1)) config->repeat_rate = (int)lua_tointeger(L, -1);
+	lua_pop(L, 1);
+	lua_getfield(L, 1, "repeat_delay");
+	if (lua_isinteger(L, -1)) config->repeat_delay = (int)lua_tointeger(L, -1);
+	lua_pop(L, 1);
+	return 0;
+}
+
+static int l_input_touchpad(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+	config->tap_to_click = opt_field_bool(L, 1, "tap", config->tap_to_click);
+	config->natural_scroll = opt_field_bool(L, 1, "natural_scroll", config->natural_scroll);
+	const char *s = opt_field_string(L, 1, "accel_profile");
+	if (s) set_string(&config->accel_profile, s);
 	return 0;
 }
 
@@ -570,6 +610,8 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_tag_layout", l_set_tag_layout},
 	{"set_layout_symbol", l_set_layout_symbol},
 	{"set_floating_position", l_set_floating_position},
+	{"set_repeat_rate", l_set_repeat_rate},
+	{"set_cursor_theme", l_set_cursor_theme},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},
@@ -627,6 +669,12 @@ static const luaL_Reg gaps_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg input_funcs[] = {
+	{"keyboard", l_input_keyboard},
+	{"touchpad", l_input_touchpad},
+	{NULL, NULL},
+};
+
 static const luaL_Reg rule_funcs[] = {
 	{"add", l_rule_add},
 	{NULL, NULL},
@@ -663,6 +711,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "monitor", monitor_funcs);
 	register_module(L, "border", border_funcs);
 	register_module(L, "gaps", gaps_funcs);
+	register_module(L, "input", input_funcs);
 	register_module(L, "rule", rule_funcs);
 	register_module(L, "key", key_funcs);
 	register_module(L, "scroll", scroll_funcs);

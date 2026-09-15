@@ -134,6 +134,7 @@ typedef struct {
 	bool natural_scroll;
 	char *accel_profile;
 	char *cursor_theme;
+	int cursor_size;
 
 	oxwc_window_rule window_rules[OXWC_MAX_WINDOW_RULES];
 	int window_rule_count;

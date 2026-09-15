@@ -1473,7 +1473,23 @@ static void sync_workspaces(oxwc_server *server) {
 	update_workspace_clients(server);
 }
 
+static void apply_device_config(oxwc_server *server) {
+	owl_set_keyboard_repeat(server->display, server->config.repeat_rate, server->config.repeat_delay);
+	owl_set_keyboard_layout(server->display, server->config.xkb_layout,
+	                        server->config.xkb_variant, server->config.xkb_options);
+	owl_set_touchpad_config(server->display, server->config.tap_to_click,
+	                        server->config.natural_scroll, server->config.accel_profile);
+	if (server->config.cursor_theme) setenv("XCURSOR_THEME", server->config.cursor_theme, 1);
+	if (server->config.cursor_size > 0) {
+		char size[16];
+		snprintf(size, sizeof(size), "%d", server->config.cursor_size);
+		setenv("XCURSOR_SIZE", size, 1);
+	}
+	owl_set_cursor_theme(server->display, server->config.cursor_theme, server->config.cursor_size);
+}
+
 void server_apply_config(oxwc_server *server) {
+	apply_device_config(server);
 
 	init_tag_states(server);
 	sync_workspaces(server);
@@ -1491,6 +1507,8 @@ bool server_init(oxwc_server *server, const char *config_path) {
 	}
 
 	config_init(server, config_path);
+
+	apply_device_config(server);
 
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_CREATE, on_window_create, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
