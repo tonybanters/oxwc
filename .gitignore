@@ -1,4 +1,9 @@
 compile_commands.json
+notes/
 .cache/
 /build/
 
+testing-folder/
+/config.lua
+/TODO-TEST.md
+/asdf.txt
