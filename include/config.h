@@ -11,6 +11,7 @@ typedef struct lua_State lua_State;
 
 #define OXWC_MAX_WINDOW_RULES 64
 #define OXWC_MAX_KEYBINDS 128
+#define OXWC_MAX_OUTPUT_CONFIGS 8
 #define OXWC_MAX_TAGS 12
 #define OXWC_MAX_CHORD 4
 
@@ -99,6 +100,31 @@ typedef struct {
 	float width;
 } oxwc_window_rule;
 
+typedef enum {
+	OXWC_TRANSFORM_NORMAL,
+	OXWC_TRANSFORM_90,
+	OXWC_TRANSFORM_180,
+	OXWC_TRANSFORM_270,
+	OXWC_TRANSFORM_FLIPPED,
+	OXWC_TRANSFORM_FLIPPED_90,
+	OXWC_TRANSFORM_FLIPPED_180,
+	OXWC_TRANSFORM_FLIPPED_270,
+} oxwc_transform;
+
+typedef struct {
+	char *name;
+	int width;
+	int height;
+	int refresh;
+	int x;
+	int y;
+	float scale;
+	oxwc_transform transform;
+	bool off;
+	bool position_set;
+	bool mode_set;
+} oxwc_output_config;
+
 typedef struct {
 	int gap_inner;
 	int gap_outer;
@@ -141,6 +167,8 @@ typedef struct {
 
 	oxwc_keybind keybinds[OXWC_MAX_KEYBINDS];
 	int keybind_count;
+
+	oxwc_output_config output_configs[OXWC_MAX_OUTPUT_CONFIGS];
 	int output_config_count;
 } oxwc_config;
 

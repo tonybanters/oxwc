@@ -1378,8 +1378,43 @@ static void on_gesture_end(owl_display *display, owl_gesture *gesture, void *dat
 	}
 }
 
+static oxwc_output_config *find_output_config(oxwc_server *server, const char *name) {
+	for (int i = 0; i < server->config.output_config_count; i++) {
+		if (strcasecmp(server->config.output_configs[i].name, name) == 0) {
+			return &server->config.output_configs[i];
+		}
+	}
+	return NULL;
+}
+
+static void apply_output_config(oxwc_server *server, owl_output *output) {
+	oxwc_output_config *cfg = find_output_config(server, output->name);
+	if (!cfg) return;
+
+	if (cfg->off) {
+		fprintf(stderr, "oxwc: output %s disabled by config\n", output->name);
+		return;
+	}
+
+	if (cfg->mode_set) {
+		if (owl_output_set_mode(output, cfg->width, cfg->height, cfg->refresh)) {
+			fprintf(stderr, "oxwc: output %s mode set to %dx%d\n",
+				output->name, cfg->width, cfg->height);
+		} else {
+			fprintf(stderr, "oxwc: output %s mode %dx%d not found\n",
+				output->name, cfg->width, cfg->height);
+		}
+	}
+
+	if (cfg->position_set) {
+		owl_output_set_position(output, cfg->x, cfg->y);
+	}
+}
+
 static void on_output_connect(owl_display *display, owl_output *output, void *data) {
 	oxwc_server *server = data;
+
+	apply_output_config(server, output);
 
 	if (server->output_count < OXWC_MAX_OUTPUTS) {
 		for (int i = 0; i < server->output_count; i++) {
@@ -1491,6 +1526,10 @@ static void apply_device_config(oxwc_server *server) {
 void server_apply_config(oxwc_server *server) {
 	apply_device_config(server);
 
+	for (int i = 0; i < server->output_count; i++) {
+		apply_output_config(server, server->output_states[i].output);
+	}
+
 	init_tag_states(server);
 	sync_workspaces(server);
 	arrange(server);
@@ -1548,6 +1587,7 @@ bool server_init(oxwc_server *server, const char *config_path) {
 		memset(&server->output_states[i], 0, sizeof(oxwc_output_state));
 		server->output_states[i].output = outputs[i];
 		init_output_tags(server, &server->output_states[i]);
+		apply_output_config(server, outputs[i]);
 	}
 	server->active_output = server->output_count > 0 ? outputs[0] : NULL;
 

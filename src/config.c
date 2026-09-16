@@ -167,6 +167,9 @@ static void config_free_strings(oxwc_config *config) {
 	for (int i = 0; i < config->keybind_count; i++) {
 		free(config->keybinds[i].description);
 	}
+	for (int i = 0; i < config->output_config_count; i++) {
+		free(config->output_configs[i].name);
+	}
 	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		free(config->tag_names[i]);
 	}
@@ -350,6 +353,12 @@ static int l_tag_view_prev(lua_State *L) { return action_simple(L, "view-prev-ta
 
 static int l_monitor_focus(lua_State *L) { return action_int(L, "focus-monitor", 1); }
 static int l_monitor_tag(lua_State *L) { return action_int(L, "move-to-monitor", 1); }
+
+static int l_output_power(lua_State *L) {
+	bool on = lua_isnoneornil(L, 1) ? true : lua_toboolean(L, 1);
+	if (lua_isinteger(L, 1)) on = lua_tointeger(L, 1) != 0;
+	return push_action(L, "output-power", true, on ? 1 : 0, NULL);
+}
 
 static int l_set_terminal(lua_State *L) {
 	set_string(&cfg(L)->terminal, luaL_checkstring(L, 1));
@@ -596,6 +605,59 @@ static int l_key_bind(lua_State *L) {
 	return 0;
 }
 
+static oxwc_transform transform_from_name(const char *str) {
+	if (!str) return OXWC_TRANSFORM_NORMAL;
+	if (strcmp(str, "90") == 0) return OXWC_TRANSFORM_90;
+	if (strcmp(str, "180") == 0) return OXWC_TRANSFORM_180;
+	if (strcmp(str, "270") == 0) return OXWC_TRANSFORM_270;
+	if (strcmp(str, "flipped") == 0) return OXWC_TRANSFORM_FLIPPED;
+	if (strcmp(str, "flipped-90") == 0) return OXWC_TRANSFORM_FLIPPED_90;
+	if (strcmp(str, "flipped-180") == 0) return OXWC_TRANSFORM_FLIPPED_180;
+	if (strcmp(str, "flipped-270") == 0) return OXWC_TRANSFORM_FLIPPED_270;
+	return OXWC_TRANSFORM_NORMAL;
+}
+
+static int l_output_set(lua_State *L) {
+	const char *name = luaL_checkstring(L, 1);
+	luaL_checktype(L, 2, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+
+	oxwc_output_config *oc = &config->output_configs[config->output_config_count++];
+	memset(oc, 0, sizeof(*oc));
+	oc->name = strdup(name);
+	oc->scale = (float)opt_field_number(L, 2, "scale", 1.0);
+
+	const char *mode = opt_field_string(L, 2, "mode");
+	if (mode) {
+		float refresh = 0;
+		if (sscanf(mode, "%dx%d@%f", &oc->width, &oc->height, &refresh) >= 2) {
+			oc->refresh = (int)(refresh * 1000);
+			oc->mode_set = true;
+		} else {
+			return luaL_error(L, "bad mode '%s', expected WIDTHxHEIGHT[@HZ]", mode);
+		}
+	}
+
+	lua_getfield(L, 2, "position");
+	if (lua_istable(L, -1)) {
+		oc->x = (int)opt_field_number(L, -1, "x", 0);
+		oc->y = (int)opt_field_number(L, -1, "y", 0);
+		oc->position_set = true;
+	}
+	lua_pop(L, 1);
+	lua_getfield(L, 2, "x");
+	if (lua_isnumber(L, -1)) {
+		oc->x = (int)lua_tonumber(L, -1);
+		oc->y = (int)opt_field_number(L, 2, "y", 0);
+		oc->position_set = true;
+	}
+	lua_pop(L, 1);
+
+	oc->transform = transform_from_name(opt_field_string(L, 2, "transform"));
+	oc->off = opt_field_bool(L, 2, "off", false);
+	return 0;
+}
+
 static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
 	{"spawn_terminal", l_spawn_terminal},
@@ -650,6 +712,12 @@ static const luaL_Reg tag_funcs[] = {
 static const luaL_Reg monitor_funcs[] = {
 	{"focus", l_monitor_focus},
 	{"tag", l_monitor_tag},
+	{NULL, NULL},
+};
+
+static const luaL_Reg output_funcs[] = {
+	{"set", l_output_set},
+	{"power", l_output_power},
 	{NULL, NULL},
 };
 
@@ -709,6 +777,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "layout", layout_funcs);
 	register_module(L, "tag", tag_funcs);
 	register_module(L, "monitor", monitor_funcs);
+	register_module(L, "output", output_funcs);
 	register_module(L, "border", border_funcs);
 	register_module(L, "gaps", gaps_funcs);
 	register_module(L, "input", input_funcs);
