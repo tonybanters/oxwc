@@ -543,6 +543,7 @@ static int l_input_touchpad(lua_State *L) {
 static int l_rule_add(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	oxwc_config *config = cfg(L);
+	if (config->window_rule_count >= OXWC_MAX_WINDOW_RULES) return luaL_error(L, "too many window rules");
 
 	const char *app_id = opt_field_string(L, 1, "app_id");
 	if (!app_id) app_id = opt_field_string(L, 1, "class");
@@ -621,6 +622,7 @@ static int l_output_set(lua_State *L) {
 	const char *name = luaL_checkstring(L, 1);
 	luaL_checktype(L, 2, LUA_TTABLE);
 	oxwc_config *config = cfg(L);
+	if (config->output_config_count >= OXWC_MAX_OUTPUT_CONFIGS) return luaL_error(L, "too many outputs");
 
 	oxwc_output_config *oc = &config->output_configs[config->output_config_count++];
 	memset(oc, 0, sizeof(*oc));
