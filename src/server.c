@@ -1598,11 +1598,33 @@ bool server_init(oxwc_server *server, const char *config_path) {
 	return true;
 }
 
+/**
+ * lets autostart find oxwc-bar next to the binary when running from the source tree
+ */
+static void prepend_exe_dir_to_path(void) {
+	char exe[PATH_MAX];
+	ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+	if (n <= 0) return;
+	exe[n] = '\0';
+	char *slash = strrchr(exe, '/');
+	if (!slash) return;
+	*slash = '\0';
+
+	const char *old = getenv("PATH");
+	char path[PATH_MAX * 4];
+	snprintf(path, sizeof(path), "%s:%s", exe, old ? old : "/usr/bin:/bin");
+	setenv("PATH", path, 1);
+}
+
 void server_run(oxwc_server *server, const char *startup_cmd) {
+	prepend_exe_dir_to_path();
 	if (!startup_cmd) {
 		startup_cmd = server->config.startup_cmd;
 	}
 	spawn_cmd(server, startup_cmd);
+	for (int i = 0; i < server->config.autostart_count; i++) {
+		spawn_cmd(server, server->config.autostart[i]);
+	}
 
 	fprintf(stderr, "oxwc: running on %s\n", owl_display_get_socket(server->display));
 	owl_display_run(server->display);

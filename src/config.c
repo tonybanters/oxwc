@@ -170,6 +170,9 @@ static void config_free_strings(oxwc_config *config) {
 	for (int i = 0; i < config->output_config_count; i++) {
 		free(config->output_configs[i].name);
 	}
+	for (int i = 0; i < config->autostart_count; i++) {
+		free(config->autostart[i]);
+	}
 	for (int i = 0; i < OXWC_MAX_TAGS; i++) {
 		free(config->tag_names[i]);
 	}
@@ -454,6 +457,31 @@ static int l_set_cursor_theme(lua_State *L) {
 	return 0;
 }
 
+static int l_autostart(lua_State *L) {
+	oxwc_config *config = cfg(L);
+	int top = lua_gettop(L);
+	for (int a = 1; a <= top; a++) {
+		if (lua_istable(L, a)) {
+			lua_Integer n = luaL_len(L, a);
+			for (lua_Integer i = 1; i <= n && config->autostart_count < OXWC_MAX_AUTOSTART; i++) {
+				lua_geti(L, a, i);
+				join_command(L, -1);
+				config->autostart[config->autostart_count++] = strdup(lua_tostring(L, -1));
+				lua_pop(L, 2);
+			}
+		} else if (config->autostart_count < OXWC_MAX_AUTOSTART) {
+			config->autostart[config->autostart_count++] = strdup(luaL_checkstring(L, a));
+		}
+	}
+	return 0;
+}
+
+static int l_set_startup(lua_State *L) {
+	join_command(L, 1);
+	set_string(&cfg(L)->startup_cmd, lua_tostring(L, -1));
+	return 0;
+}
+
 static int l_noop(lua_State *L) {
 	return 0;
 }
@@ -676,6 +704,8 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_floating_position", l_set_floating_position},
 	{"set_repeat_rate", l_set_repeat_rate},
 	{"set_cursor_theme", l_set_cursor_theme},
+	{"autostart", l_autostart},
+	{"set_startup", l_set_startup},
 	{"set_attach_method", l_noop},
 	{"auto_tile", l_noop},
 	{"tiled_resize_mode", l_noop},

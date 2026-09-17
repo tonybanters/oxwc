@@ -13,6 +13,7 @@ typedef struct lua_State lua_State;
 #define OXWC_MAX_KEYBINDS 128
 #define OXWC_MAX_OUTPUT_CONFIGS 8
 #define OXWC_MAX_TAGS 12
+#define OXWC_MAX_AUTOSTART 32
 #define OXWC_MAX_CHORD 4
 
 typedef enum {
@@ -139,6 +140,8 @@ typedef struct {
 
 	char *terminal;
 	char *startup_cmd;
+	char *autostart[OXWC_MAX_AUTOSTART];
+	int autostart_count;
 
 	char *tag_names[OXWC_MAX_TAGS];
 	int tag_count;
