@@ -634,6 +634,52 @@ static int l_key_bind(lua_State *L) {
 	return 0;
 }
 
+/**
+ * oxwc.key.chord(mods, "x", "f", action [, desc]) where only the first key has mods
+ * or oxwc.key.chord({ {mods, "x"}, {mods, "f"} }, action [, desc])
+ */
+static int l_key_chord(lua_State *L) {
+	oxwc_keybind *bind = new_keybind(L);
+	int action_idx;
+
+	lua_geti(L, 1, 1);
+	bool pair_list = lua_istable(L, -1);
+	lua_pop(L, 1);
+
+	if (pair_list) {
+		lua_Integer n = luaL_len(L, 1);
+		if (n < 1 || n > OXWC_MAX_CHORD) return luaL_error(L, "a chord has 1 to %d keys", OXWC_MAX_CHORD);
+		for (lua_Integer i = 1; i <= n; i++) {
+			lua_geti(L, 1, i);
+			lua_geti(L, -1, 1);
+			bind->keys[bind->key_count].mods = mods_from_table(L, -1);
+			lua_pop(L, 1);
+			lua_geti(L, -1, 2);
+			bind->keys[bind->key_count].key = keysym_from_name(L, luaL_checkstring(L, -1));
+			lua_pop(L, 2);
+			bind->key_count++;
+		}
+		action_idx = 2;
+	} else {
+		uint32_t mods = mods_from_table(L, 1);
+		int i = 2;
+		while (lua_type(L, i) == LUA_TSTRING && bind->key_count < OXWC_MAX_CHORD) {
+			if (bind->key_count > 0 && config_action_from_name(lua_tostring(L, i)) != ACTION_NONE) break;
+			bind->keys[bind->key_count].mods = bind->key_count == 0 ? mods : 0;
+			bind->keys[bind->key_count].key = keysym_from_name(L, lua_tostring(L, i));
+			bind->key_count++;
+			i++;
+		}
+		if (bind->key_count == 0) return luaL_error(L, "chord needs at least one key");
+		action_idx = i;
+	}
+
+	read_action(L, action_idx, bind);
+	if (lua_isstring(L, action_idx + 1)) bind->description = strdup(lua_tostring(L, action_idx + 1));
+	cfg(L)->keybind_count++;
+	return 0;
+}
+
 static oxwc_transform transform_from_name(const char *str) {
 	if (!str) return OXWC_TRANSFORM_NORMAL;
 	if (strcmp(str, "90") == 0) return OXWC_TRANSFORM_90;
@@ -782,6 +828,7 @@ static const luaL_Reg rule_funcs[] = {
 
 static const luaL_Reg key_funcs[] = {
 	{"bind", l_key_bind},
+	{"chord", l_key_chord},
 	{NULL, NULL},
 };
 

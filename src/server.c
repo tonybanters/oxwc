@@ -11,6 +11,8 @@
 #include <math.h>
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
+
+#define OXWC_CHORD_TIMEOUT_MS 1000
 #define OXWC_MIN_FLOAT_SIZE 50
 
 /**
@@ -1910,6 +1912,21 @@ bool server_dispatch(
 static void run_keybind(oxwc_server *server, oxwc_keybind *kb) {
 }
 
+static bool is_modifier_keysym(uint32_t keysym) {
+	return keysym >= XKB_KEY_Shift_L && keysym <= XKB_KEY_Hyper_R;
+}
+
+static int on_chord_timeout(void *data) {
+	oxwc_server *server = data;
+	server->chord_len = 0;
+	return 0;
+}
+
+static void chord_reset(oxwc_server *server) {
+	server->chord_len = 0;
+	if (server->chord_timer) wl_event_source_timer_update(server->chord_timer, 0);
+}
+
 /**
  * multi key bindings are chords: presses are buffered while some chord still
  * matches. buffer clears on timeout, a completed chord, or a miss
@@ -1922,6 +1939,8 @@ bool handle_keybinding(
     ) {
 	uint32_t relevant_mods = OWL_MOD_SHIFT | OWL_MOD_CTRL | OWL_MOD_ALT | OWL_MOD_SUPER;
 	uint32_t mods = modifiers & relevant_mods;
+
+	if (is_modifier_keysym(keysym)) return false;
 
 	oxwc_keypress seq[OXWC_MAX_CHORD + 1];
 	int seq_len = server->chord_len;
@@ -1945,6 +1964,7 @@ bool handle_keybinding(
 		}
 		if (!match) continue;
 		if (kb->key_count == seq_len) {
+			chord_reset(server);
 			run_keybind(server, kb);
 			return true;
 		}
@@ -1956,7 +1976,14 @@ bool handle_keybinding(
 		server->chord_len = seq_len;
 		if (!server->chord_timer) {
 			struct wl_event_loop *loop = owl_display_get_event_loop(server->display);
+			server->chord_timer = wl_event_loop_add_timer(loop, on_chord_timeout, server);
 		}
+		wl_event_source_timer_update(server->chord_timer, OXWC_CHORD_TIMEOUT_MS);
+		return true;
+	}
+
+	if (server->chord_len > 0) {
+		chord_reset(server);
 		return true;
 	}
 	return false;
