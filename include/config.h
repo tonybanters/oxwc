@@ -10,7 +10,7 @@ typedef struct oxwc_server oxwc_server;
 typedef struct lua_State lua_State;
 
 #define OXWC_MAX_WINDOW_RULES 64
-#define OXWC_MAX_KEYBINDS 128
+#define OXWC_MAX_KEYBINDS 256
 #define OXWC_MAX_OUTPUT_CONFIGS 8
 #define OXWC_MAX_TAGS 12
 #define OXWC_MAX_AUTOSTART 32
