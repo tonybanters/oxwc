@@ -12,7 +12,7 @@
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
 
-#define OXWC_CHORD_TIMEOUT_MS 1000
+#define OXWC_CHORD_TIMEOUT_MS 2000
 #define OXWC_MIN_FLOAT_SIZE 50
 
 /**
