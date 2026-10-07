@@ -18,7 +18,7 @@
 #include <sys/inotify.h>
 #include <wayland-server-core.h>
 
-#define CONFIG_RELOAD_DEBOUNCE_MS 50
+#define CONFIG_RELOAD_DEBOUNCE_MS 100
 #define REGISTRY_CONFIG "oxwc.config"
 #define REGISTRY_SERVER "oxwc.server"
 
