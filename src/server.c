@@ -515,6 +515,19 @@ static void spawn_terminal(oxwc_server *server) {
 	spawn_cmd(server, term);
 }
 
+void server_notify(oxwc_server *server, const char *title, const char *body) {
+	fprintf(stderr, "oxwc: %s: %s\n", title, body ? body : "");
+	if (!server || !server->display) return;
+	if (fork() == 0) {
+		setsid();
+		reset_child_signals();
+		set_child_env(server);
+		execlp("notify-send", "notify-send", "-u", "critical", "-a", "oxwc",
+		       title, body ? body : "", (char *)NULL);
+		_exit(1);
+	}
+}
+
 static void killclient(oxwc_server *server) {
 	oxwc_toplevel *focused = get_focused(server);
 	if (focused) {

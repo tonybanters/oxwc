@@ -921,6 +921,7 @@ static bool config_load_lua(oxwc_server *server) {
 	if (luaL_dofile(L, server->config_path) != LUA_OK) {
 		const char *err = lua_tostring(L, -1);
 		fprintf(stderr, "oxwc: config error: %s\n", err ? err : "unknown error");
+		server_notify(server, "oxwc config error", err ? err : "unknown error");
 		lua_close(L);
 		config_free_strings(fresh);
 		free(fresh);
@@ -952,6 +953,7 @@ bool config_call_lua(oxwc_server *server, int ref) {
 	if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
 		const char *err = lua_tostring(L, -1);
 		fprintf(stderr, "oxwc: keybind error: %s\n", err ? err : "unknown error");
+		server_notify(server, "oxwc keybind error", err ? err : "unknown error");
 		lua_pop(L, 1);
 		return false;
 	}
