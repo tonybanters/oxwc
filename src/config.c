@@ -20,6 +20,21 @@
 #define REGISTRY_CONFIG "oxwc.config"
 #define REGISTRY_SERVER "oxwc.server"
 
+static const char config_template[] = {
+#embed "../templates/config.lua" suffix(, 0)
+};
+
+static const char api_template[] = {
+#embed "../templates/oxwc.lua" suffix(, 0)
+};
+
+static const char luarc_template[] =
+	"{\n"
+	"  \"runtime.version\": \"Lua 5.4\",\n"
+	"  \"workspace.library\": [\"lib\"],\n"
+	"  \"diagnostics.globals\": [\"oxwc\"]\n"
+	"}\n";
+
 static const struct {
 	const char *name;
 	uint32_t mod;
@@ -948,6 +963,34 @@ static char *get_default_config_path(void) {
 	return path;
 }
 
+static bool write_file(const char *path, const char *content) {
+	FILE *f = fopen(path, "w");
+	if (!f) return false;
+	fputs(content, f);
+	fclose(f);
+	return true;
+}
+
+/**
+ * writes config.lua if missing, always refreshes lib/oxwc.lua and .luarc.json
+ * for the lua lsp
+ */
+static void install_templates(const char *dir, const char *config_path) {
+	char path[4096];
+	mkdir(dir, 0755);
+	snprintf(path, sizeof(path), "%s/lib", dir);
+	mkdir(path, 0755);
+
+	if (access(config_path, F_OK) != 0) {
+		if (write_file(config_path, config_template))
+			fprintf(stderr, "oxwc: wrote default config to %s\n", config_path);
+	}
+	snprintf(path, sizeof(path), "%s/lib/oxwc.lua", dir);
+	write_file(path, api_template);
+	snprintf(path, sizeof(path), "%s/.luarc.json", dir);
+	if (access(path, F_OK) != 0) write_file(path, luarc_template);
+}
+
 bool config_init(oxwc_server *server, const char *path) {
 	config_set_defaults(&server->config);
 	server->lua = NULL;
@@ -969,6 +1012,8 @@ bool config_init(oxwc_server *server, const char *path) {
 	server->config_basename = strdup(basename(base_copy));
 	free(dir_copy);
 	free(base_copy);
+
+	if (default_path) install_templates(server->config_dir, server->config_path);
 
 	if (access(server->config_path, R_OK) == 0) {
 		if (!config_load_lua(server)) {
