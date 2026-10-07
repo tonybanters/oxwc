@@ -17,6 +17,8 @@
 #include <sys/stat.h>
 #include <sys/inotify.h>
 #include <wayland-server-core.h>
+
+#define CONFIG_RELOAD_DEBOUNCE_MS 50
 #define REGISTRY_CONFIG "oxwc.config"
 #define REGISTRY_SERVER "oxwc.server"
 
@@ -336,6 +338,7 @@ static int l_spawn(lua_State *L) {
 
 static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
 static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
+static int l_reload(lua_State *L) { return action_simple(L, "reload-config"); }
 static int l_toggle_gaps(lua_State *L) { return action_simple(L, "toggle-gaps"); }
 static int l_set_master_factor(lua_State *L) { return action_int(L, "adjust-master-factor", 5); }
 static int l_inc_num_master(lua_State *L) { return action_int(L, "inc-num-master", 1); }
@@ -753,6 +756,8 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
 	{"spawn_terminal", l_spawn_terminal},
 	{"quit", l_quit},
+	{"reload", l_reload},
+	{"restart", l_reload},
 	{"toggle_gaps", l_toggle_gaps},
 	{"set_master_factor", l_set_master_factor},
 	{"inc_num_master", l_inc_num_master},
@@ -953,6 +958,39 @@ bool config_call_lua(oxwc_server *server, int ref) {
 	return true;
 }
 
+static int on_reload_timer(void *data) {
+	oxwc_server *server = data;
+	fprintf(stderr, "oxwc: config file changed, reloading\n");
+	if (config_reload(server)) {
+		server_apply_config(server);
+	}
+	return 0;
+}
+
+static int on_config_change(int fd, uint32_t mask, void *data) {
+	oxwc_server *server = data;
+
+	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	ssize_t len = read(fd, buf, sizeof(buf));
+	if (len <= 0) return 0;
+
+	bool changed = false;
+	for (char *ptr = buf; ptr < buf + len;) {
+		struct inotify_event *event = (struct inotify_event *)ptr;
+		if (event->len > 0) {
+			size_t n = strlen(event->name);
+			bool lua = n > 4 && strcmp(event->name + n - 4, ".lua") == 0;
+			if (lua && event->name[0] != '.') changed = true;
+		}
+		ptr += sizeof(struct inotify_event) + event->len;
+	}
+
+	if (changed && server->config_reload_timer) {
+		wl_event_source_timer_update(server->config_reload_timer, CONFIG_RELOAD_DEBOUNCE_MS);
+	}
+	return 0;
+}
+
 static char *get_default_config_path(void) {
 	const char *home = getenv("HOME");
 	if (!home) return NULL;
@@ -1039,6 +1077,9 @@ bool config_init(oxwc_server *server, const char *path) {
 	}
 
 	struct wl_event_loop *loop = owl_display_get_event_loop(server->display);
+	server->config_event_source = wl_event_loop_add_fd(loop, server->inotify_fd,
+	                                                   WL_EVENT_READABLE, on_config_change, server);
+	server->config_reload_timer = wl_event_loop_add_timer(loop, on_reload_timer, server);
 
 	return true;
 }
@@ -1071,4 +1112,9 @@ void config_cleanup(oxwc_server *server) {
 	server->config_path = NULL;
 	server->config_dir = NULL;
 	server->config_basename = NULL;
+}
+
+bool config_reload(oxwc_server *server) {
+	if (!server->config_path) return false;
+	return config_load_lua(server);
 }

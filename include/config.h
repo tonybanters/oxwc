@@ -177,6 +177,7 @@ typedef struct {
 
 bool config_init(oxwc_server *server, const char *path);
 void config_cleanup(oxwc_server *server);
+bool config_reload(oxwc_server *server);
 bool config_call_lua(oxwc_server *server, int ref);
 const char *config_action_name(oxwc_action action);
 oxwc_action config_action_from_name(const char *name);

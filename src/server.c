@@ -1821,6 +1821,9 @@ bool server_dispatch(
 	case ACTION_QUIT:
 		owl_display_terminate(server->display);
 		break;
+	case ACTION_RELOAD_CONFIG:
+		if (config_reload(server)) server_apply_config(server);
+		break;
 	case ACTION_FOCUS_NEXT:
 		focus_next(server);
 		break;
