@@ -97,7 +97,7 @@ struct oxwc_toplevel {
 	oxwc_toplevel *prev;
 };
 
-#define OXWC_MAX_IPC_CLIENTS 8
+#define OXWC_MAX_IPC_CLIENTS 32
 
 struct oxwc_ipc_client {
 	oxwc_server *server;
