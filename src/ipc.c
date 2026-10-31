@@ -24,6 +24,136 @@ static void ipc_client_close(oxwc_ipc_client *client) {
 	free(client);
 }
 
+static bool ipc_send(oxwc_ipc_client *client, const char *line) {
+	size_t len = strlen(line);
+	char *msg = malloc(len + 2);
+	if (!msg) return false;
+	memcpy(msg, line, len);
+	msg[len] = '\n';
+	msg[len + 1] = '\0';
+
+	size_t off = 0;
+	while (off < len + 1) {
+		ssize_t n = send(client->fd, msg + off, len + 1 - off, MSG_NOSIGNAL);
+		if (n < 0) {
+			free(msg);
+			return false;
+		}
+		off += (size_t)n;
+	}
+	free(msg);
+	return true;
+}
+
+/**
+ * returns true to keep the connection open
+ */
+static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
+	oxwc_server *server = client->server;
+
+	char *saveptr = NULL;
+	char *cmd = strtok_r(line, " \t", &saveptr);
+	if (!cmd) return true;
+
+	if (strcmp(cmd, "subscribe") == 0) {
+		client->subscribed = true;
+		ipc_send(client, "ok");
+		oxwc_layout l = server_current_layout(server);
+		char buf[256];
+		snprintf(buf, sizeof(buf), "layout %s %s", config_layout_name(l),
+		         server->config.layout_symbols[l] ? server->config.layout_symbols[l] : "");
+		ipc_send(client, buf);
+		return true;
+	}
+
+	if (strcmp(cmd, "layout") == 0) {
+		oxwc_layout l = server_current_layout(server);
+		char buf[256];
+		snprintf(buf, sizeof(buf), "layout %s %s", config_layout_name(l),
+		         server->config.layout_symbols[l] ? server->config.layout_symbols[l] : "");
+		ipc_send(client, buf);
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "outputs") == 0) {
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "keybinds") == 0) {
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "bar") == 0) {
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "reload") == 0) {
+		bool ok = config_reload(server);
+		if (ok) server_apply_config(server);
+		ipc_send(client, ok ? "ok" : "error config failed to load");
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "dispatch") == 0) {
+		char *action_name = strtok_r(NULL, " \t", &saveptr);
+		char *rest = strtok_r(NULL, "", &saveptr);
+		oxwc_action action = config_action_from_name(action_name);
+		if (action == ACTION_NONE) {
+			ipc_send(client, "error unknown action");
+			return client->subscribed;
+		}
+		int32_t int_arg = 0;
+		if (rest) {
+			char *end = NULL;
+			long v = strtol(rest, &end, 10);
+			if (end && *end == '\0') int_arg = (int32_t)v;
+		}
+		bool ok = server_dispatch(server, action, int_arg, rest);
+		ipc_send(client, ok ? "ok" : "error dispatch failed");
+		return client->subscribed;
+	}
+
+	ipc_send(client, "error unknown command");
+	return client->subscribed;
+}
+
+static int ipc_client_readable(int fd, uint32_t mask, void *data) {
+	oxwc_ipc_client *client = data;
+
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+		ipc_client_close(client);
+		return 0;
+	}
+
+	ssize_t n = recv(client->fd, client->buf + client->buf_len,
+	                 sizeof(client->buf) - client->buf_len - 1, 0);
+	if (n <= 0) {
+		ipc_client_close(client);
+		return 0;
+	}
+	client->buf_len += (size_t)n;
+	client->buf[client->buf_len] = '\0';
+
+	char *start = client->buf;
+	char *nl;
+	while ((nl = strchr(start, '\n')) != NULL) {
+		*nl = '\0';
+		if (!ipc_handle_line(client, start)) {
+			ipc_client_close(client);
+			return 0;
+		}
+		start = nl + 1;
+	}
+
+	size_t remaining = client->buf_len - (size_t)(start - client->buf);
+	memmove(client->buf, start, remaining);
+	client->buf_len = remaining;
+	if (client->buf_len >= sizeof(client->buf) - 1) {
+		ipc_client_close(client);
+	}
+	return 0;
+}
+
 static int ipc_accept(int fd, uint32_t mask, void *data) {
 	oxwc_server *server = data;
 
@@ -39,6 +169,7 @@ static int ipc_accept(int fd, uint32_t mask, void *data) {
 	client->fd = client_fd;
 
 	struct wl_event_loop *loop = owl_display_get_event_loop(server->display);
+	client->source = wl_event_loop_add_fd(loop, client_fd, WL_EVENT_READABLE, ipc_client_readable, client);
 	server->ipc_clients[server->ipc_client_count++] = client;
 	return 0;
 }

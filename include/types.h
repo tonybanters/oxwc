@@ -103,6 +103,9 @@ struct oxwc_ipc_client {
 	oxwc_server *server;
 	int fd;
 	struct wl_event_source *source;
+	bool subscribed;
+	char buf[1024];
+	size_t buf_len;
 };
 
 struct oxwc_server {
