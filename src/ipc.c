@@ -36,6 +36,7 @@ static bool ipc_send(oxwc_ipc_client *client, const char *line) {
 	while (off < len + 1) {
 		ssize_t n = send(client->fd, msg + off, len + 1 - off, MSG_NOSIGNAL);
 		if (n < 0) {
+			if (errno == EINTR) continue;
 			free(msg);
 			return false;
 		}
