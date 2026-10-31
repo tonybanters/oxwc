@@ -27,6 +27,7 @@ typedef struct {
 
 typedef struct oxwc_toplevel oxwc_toplevel;
 typedef struct oxwc_server oxwc_server;
+typedef struct oxwc_ipc_client oxwc_ipc_client;
 
 typedef enum {
 	OXWC_WIDTH_PROPORTION,
@@ -96,6 +97,14 @@ struct oxwc_toplevel {
 	oxwc_toplevel *prev;
 };
 
+#define OXWC_MAX_IPC_CLIENTS 8
+
+struct oxwc_ipc_client {
+	oxwc_server *server;
+	int fd;
+	struct wl_event_source *source;
+};
+
 struct oxwc_server {
 	owl_display *display;
 
@@ -139,6 +148,9 @@ struct oxwc_server {
 
 	int ipc_fd;
 	char *ipc_path;
+	struct wl_event_source *ipc_source;
+	oxwc_ipc_client *ipc_clients[OXWC_MAX_IPC_CLIENTS];
+	int ipc_client_count;
 };
 
 #endif

@@ -1561,6 +1561,7 @@ bool server_init(oxwc_server *server, const char *config_path) {
 	}
 
 	config_init(server, config_path);
+	ipc_init(server);
 
 	apply_device_config(server);
 
@@ -1646,6 +1647,7 @@ void server_run(oxwc_server *server, const char *startup_cmd) {
 }
 
 void server_cleanup(oxwc_server *server) {
+	ipc_cleanup(server);
 	config_cleanup(server);
 	owl_display_destroy(server->display);
 }

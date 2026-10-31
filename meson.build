@@ -142,6 +142,7 @@ executable(
     'src/main.c',
     'src/server.c',
     'src/config.c',
+    'src/ipc.c',
   ),
   include_directories: include_directories('include'),
   dependencies: [owl_dep, lua_dep, wayland_server, xkbcommon, libm],
