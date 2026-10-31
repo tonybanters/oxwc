@@ -161,6 +161,11 @@ static int ipc_accept(int fd, uint32_t mask, void *data) {
 	int client_fd = accept4(fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
 	if (client_fd < 0) return 0;
 
+	if (server->ipc_client_count >= OXWC_MAX_IPC_CLIENTS) {
+		close(client_fd);
+		return 0;
+	}
+
 	oxwc_ipc_client *client = calloc(1, sizeof(oxwc_ipc_client));
 	if (!client) {
 		close(client_fd);
