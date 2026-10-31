@@ -129,6 +129,7 @@ static int ipc_client_readable(int fd, uint32_t mask, void *data) {
 	ssize_t n = recv(client->fd, client->buf + client->buf_len,
 	                 sizeof(client->buf) - client->buf_len - 1, 0);
 	if (n <= 0) {
+		if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
 		ipc_client_close(client);
 		return 0;
 	}
