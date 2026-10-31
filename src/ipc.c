@@ -230,3 +230,26 @@ void ipc_cleanup(oxwc_server *server) {
 		server->ipc_path = NULL;
 	}
 }
+
+void ipc_broadcast(oxwc_server *server, const char *fmt, ...) {
+	if (!server || server->ipc_client_count == 0) return;
+
+	char line[1024];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+
+	for (int i = 0; i < server->ipc_client_count;) {
+		oxwc_ipc_client *client = server->ipc_clients[i];
+		if (!client->subscribed) {
+			i++;
+			continue;
+		}
+		if (!ipc_send(client, line)) {
+			ipc_client_close(client);
+			continue;
+		}
+		i++;
+	}
+}

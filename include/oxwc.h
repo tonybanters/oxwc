@@ -37,6 +37,7 @@ void process_cursor_resize(oxwc_server *server, int x, int y);
 
 bool ipc_init(oxwc_server *server);
 void ipc_cleanup(oxwc_server *server);
+void ipc_broadcast(oxwc_server *server, const char *fmt, ...);
 
 extern oxwc_server *g_server;
 

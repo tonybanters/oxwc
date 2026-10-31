@@ -1548,6 +1548,7 @@ void server_apply_config(oxwc_server *server) {
 	init_tag_states(server);
 	sync_workspaces(server);
 	arrange(server);
+	ipc_broadcast(server, "config reloaded");
 }
 
 bool server_init(oxwc_server *server, const char *config_path) {
@@ -1913,6 +1914,12 @@ bool server_dispatch(
 		break;
 	case ACTION_VIEW_PREV_NONEMPTY:
 		view_relative_tag(server, -1, true);
+		break;
+	case ACTION_TOGGLE_BAR:
+		ipc_broadcast(server, "bar toggle");
+		break;
+	case ACTION_SHOW_KEYBINDS:
+		ipc_broadcast(server, "keybinds toggle");
 		break;
 	case ACTION_OUTPUT_POWER:
 		for (int i = 0; i < server->output_count; i++) {
