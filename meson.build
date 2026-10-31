@@ -148,3 +148,9 @@ executable(
   dependencies: [owl_dep, lua_dep, wayland_server, xkbcommon, libm],
   install: true,
 )
+
+executable(
+  'oxwc-msg',
+  files('src/msg.c'),
+  install: true,
+)
