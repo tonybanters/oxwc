@@ -32,6 +32,7 @@ static void move_toplevel_to_output(oxwc_server *server, oxwc_toplevel *t, owl_o
 static void set_floating(oxwc_server *server, oxwc_toplevel *t, bool floating);
 static void update_workspace_states(oxwc_server *server);
 static void update_workspace_clients(oxwc_server *server);
+static void broadcast_layout(oxwc_server *server);
 
 static uint64_t get_time_ms(void) {
 	struct timespec ts;
@@ -484,8 +485,42 @@ void arrange_all(oxwc_server *server) {
 	}
 }
 
+/**
+ * one line per output for the bars: selected tags, occupied tags, layout
+ * symbol and focused title. only sent when something changed unless forced
+ */
+void server_broadcast_outputs(oxwc_server *server, bool force) {
+	static char sent[OXWC_MAX_OUTPUTS][512];
+
+	for (int i = 0; i < server->output_count; i++) {
+		oxwc_output_state *state = &server->output_states[i];
+		if (!state->output || !state->output->name) continue;
+
+		unsigned int occupied = 0;
+		for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
+			if (t->output == state->output) occupied |= t->tags;
+		}
+
+		oxwc_layout layout = tag_state_on(server, state)->layout;
+		const char *symbol = server->config.layout_symbols[layout]
+			? server->config.layout_symbols[layout] : "";
+		const char *title = "";
+		if (state->focused && is_visible(state->focused) && state->focused->window->title) {
+			title = state->focused->window->title;
+		}
+
+		char line[512];
+		snprintf(line, sizeof(line), "output\t%s\t%u\t%u\t%d\t%s\t%.300s",
+		         state->output->name, state->tagset, occupied,
+		         state->output == server->active_output, symbol, title);
+		snprintf(sent[i], sizeof(sent[i]), "%s", line);
+		ipc_broadcast(server, "%s", line);
+	}
+}
+
 void arrange(oxwc_server *server) {
 	arrange_all(server);
+	server_broadcast_outputs(server, false);
 }
 
 static void set_child_env(oxwc_server *server) {
@@ -576,6 +611,8 @@ static void set_active_output(oxwc_server *server, owl_output *output) {
 	server->active_output = output;
 	update_workspace_states(server);
 	update_workspace_clients(server);
+	broadcast_layout(server);
+	server_broadcast_outputs(server, false);
 }
 
 static void focus_first_visible(oxwc_server *server) {
@@ -601,6 +638,7 @@ static void set_output_tagset(oxwc_server *server, oxwc_output_state *state, uns
 	update_workspace_states(server);
 	arrange(server);
 	focus_first_visible(server);
+	broadcast_layout(server);
 }
 
 static void set_tagset(oxwc_server *server, unsigned int tagset) {
@@ -872,6 +910,12 @@ static void maximize(oxwc_server *server) {
 	arrange(server);
 }
 
+static void broadcast_layout(oxwc_server *server) {
+	oxwc_layout l = server_current_layout(server);
+	const char *sym = server->config.layout_symbols[l] ? server->config.layout_symbols[l] : "";
+	ipc_broadcast(server, "layout %s %s", config_layout_name(l), sym);
+}
+
 static void set_layout(oxwc_server *server, oxwc_layout layout) {
 	if (layout < 0 || layout >= OXWC_LAYOUT_COUNT) return;
 	oxwc_output_state *active = get_active_state(server);
@@ -884,6 +928,7 @@ static void set_layout(oxwc_server *server, oxwc_layout layout) {
 		anim_stop(&server->output_states[i]);
 	}
 	arrange(server);
+	broadcast_layout(server);
 }
 
 static void cycle_layout(oxwc_server *server) {
@@ -1085,6 +1130,7 @@ static void on_window_request_resize(owl_display *display, owl_window *window, v
 }
 
 static void on_window_title_change(owl_display *display, owl_window *window, void *data) {
+	server_broadcast_outputs(data, false);
 }
 
 static void on_window_activate_request(owl_display *display, owl_window *window, void *data) {
@@ -1548,6 +1594,7 @@ void server_apply_config(oxwc_server *server) {
 	init_tag_states(server);
 	sync_workspaces(server);
 	arrange(server);
+	broadcast_layout(server);
 	ipc_broadcast(server, "config reloaded");
 }
 
@@ -1784,6 +1831,7 @@ void toplevel_focus(oxwc_toplevel *toplevel) {
 	}
 	focus_stack_push(server, toplevel);
 	owl_window_focus(toplevel->window);
+	server_broadcast_outputs(server, false);
 }
 
 static bool toplevel_contains(oxwc_toplevel *toplevel, int x, int y) {

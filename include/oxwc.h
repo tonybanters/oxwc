@@ -15,6 +15,7 @@ bool server_dispatch(
         const char *str_arg
     );
 oxwc_layout server_current_layout(oxwc_server *server);
+void server_broadcast_outputs(oxwc_server *server, bool force);
 
 oxwc_toplevel *toplevel_create(oxwc_server *server, owl_window *window);
 void toplevel_destroy(oxwc_toplevel *toplevel);

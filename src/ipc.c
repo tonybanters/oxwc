@@ -64,6 +64,7 @@ static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
 		snprintf(buf, sizeof(buf), "layout %s %s", config_layout_name(l),
 		         server->config.layout_symbols[l] ? server->config.layout_symbols[l] : "");
 		ipc_send(client, buf);
+		server_broadcast_outputs(server, true);
 		return true;
 	}
 
@@ -77,6 +78,7 @@ static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
 	}
 
 	if (strcmp(cmd, "outputs") == 0) {
+		server_broadcast_outputs(server, true);
 		return client->subscribed;
 	}
 
