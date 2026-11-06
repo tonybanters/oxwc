@@ -19,7 +19,7 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-workspace-v1-client-protocol.h"
 #define BAR_PAD 6
-#define TAG_PAD 6
+#define TAG_PAD 7
 #define MAX_TAG_SLOTS 16
 
 typedef struct bar bar;
