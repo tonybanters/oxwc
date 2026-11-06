@@ -69,6 +69,35 @@ static void draw_output(bar_output *output);
 static void output_create_bar(bar_output *output);
 static void output_destroy_bar(bar_output *output);
 
+/**
+ * turns "family:style=Bold:size=10" into a pango font, plain pango descriptions work too
+ */
+static PangoFontDescription *font_from_fontconfig(const char *spec) {
+	if (!spec || !strchr(spec, ':')) {
+		return pango_font_description_from_string(spec ? spec : "monospace 10");
+	}
+
+	char copy[256];
+	snprintf(copy, sizeof(copy), "%s", spec);
+	char desc[320] = "";
+	char size[32] = "";
+	char *saveptr = NULL;
+	char *tok = strtok_r(copy, ":", &saveptr);
+	if (tok) snprintf(desc, sizeof(desc), "%s", tok);
+	while ((tok = strtok_r(NULL, ":", &saveptr))) {
+		if (strncmp(tok, "style=", 6) == 0 || strncmp(tok, "weight=", 7) == 0) {
+			strncat(desc, " ", sizeof(desc) - strlen(desc) - 1);
+			strncat(desc, strchr(tok, '=') + 1, sizeof(desc) - strlen(desc) - 1);
+		} else if (strncmp(tok, "size=", 5) == 0) {
+			snprintf(size, sizeof(size), " %s", tok + 5);
+		} else if (strncmp(tok, "pixelsize=", 10) == 0) {
+			snprintf(size, sizeof(size), " %spx", tok + 10);
+		}
+	}
+	strncat(desc, size[0] ? size : " 10", sizeof(desc) - strlen(desc) - 1);
+	return pango_font_description_from_string(desc);
+}
+
 static void redraw_all(bar *bar) {
 	bar_output *output;
 	wl_list_for_each(output, &bar->outputs, link) {
@@ -132,6 +161,31 @@ static bool create_buffer(bar_output *output, int width, int height) {
 	output->buffer = create_shm_buffer(output->bar, width, height,
 	                                   &output->buffer_data, &output->buffer_size);
 	return output->buffer != NULL;
+}
+
+static void text_size(PangoLayout *layout, const char *text, int *w, int *h) {
+	pango_layout_set_width(layout, -1);
+	pango_layout_set_text(layout, text, -1);
+	pango_layout_get_pixel_size(layout, w, h);
+}
+
+static void draw_text(
+        cairo_t *cr,
+        PangoLayout *layout,
+        const char *text,
+        int x,
+        int height,
+        const float *color,
+        int max_width
+    ) {
+	pango_layout_set_width(layout, max_width > 0 ? max_width * PANGO_SCALE : -1);
+	pango_layout_set_ellipsize(layout, max_width > 0 ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
+	pango_layout_set_text(layout, text, -1);
+	int w, h;
+	pango_layout_get_pixel_size(layout, &w, &h);
+	cairo_set_source_rgb(cr, color[0], color[1], color[2]);
+	cairo_move_to(cr, x, (height - h) / 2.0);
+	pango_cairo_show_layout(cr, layout);
 }
 
 static void draw_output(bar_output *output) {
