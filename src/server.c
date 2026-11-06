@@ -513,6 +513,7 @@ void server_broadcast_outputs(oxwc_server *server, bool force) {
 		snprintf(line, sizeof(line), "output\t%s\t%u\t%u\t%d\t%s\t%.300s",
 		         state->output->name, state->tagset, occupied,
 		         state->output == server->active_output, symbol, title);
+		if (!force && strcmp(line, sent[i]) == 0) continue;
 		snprintf(sent[i], sizeof(sent[i]), "%s", line);
 		ipc_broadcast(server, "%s", line);
 	}
