@@ -191,6 +191,8 @@ static void draw_text(
 static void draw_output(bar_output *output) {
 	bar *bar = output->bar;
 
+	if (output->width <= 0 || output->height <= 0) return;
+
 	int H = output->height;
 
 	int x = 0;
