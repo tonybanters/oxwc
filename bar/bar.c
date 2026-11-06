@@ -17,6 +17,7 @@
 #include <pango/pangocairo.h>
 #include <wayland-client.h>
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#define BAR_PAD 6
 
 typedef struct bar bar;
 
@@ -33,7 +34,12 @@ typedef struct bar_output {
 	int width;
 	int height;
 	bool configured;
+	int tag_count;
+	int layout_x;
+	int layout_width;
 	char name[64];
+	bool has_state;
+	char symbol[64];
 	char title[320];
 	struct wl_list link;
 } bar_output;
@@ -51,13 +57,105 @@ struct bar {
 	struct wl_list toplevels;
 	bar_output *pointer_output;
 	bool running;
+	bool need_redraw;
 	bool visible;
 	PangoFontDescription *font;
+	char layout_symbol[64];
 
 	int ipc_fd;
 };
+
+static void draw_output(bar_output *output);
 static void output_create_bar(bar_output *output);
 static void output_destroy_bar(bar_output *output);
+
+static void redraw_all(bar *bar) {
+	bar_output *output;
+	wl_list_for_each(output, &bar->outputs, link) {
+		if (output->configured) {
+			draw_output(output);
+		}
+	}
+	bar->need_redraw = false;
+}
+
+static int create_shm_fd(size_t size) {
+	int fd = memfd_create("oxwc-bar", MFD_CLOEXEC);
+	if (fd < 0) return -1;
+	if (ftruncate(fd, size) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static struct wl_buffer *create_shm_buffer(
+        bar *bar,
+        int width,
+        int height,
+        void **data_out,
+        size_t *size_out
+    ) {
+	int stride = width * 4;
+	size_t size = (size_t)stride * height;
+	int fd = create_shm_fd(size);
+	if (fd < 0) return NULL;
+
+	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (data == MAP_FAILED) {
+		close(fd);
+		return NULL;
+	}
+
+	struct wl_shm_pool *pool = wl_shm_create_pool(bar->shm, fd, size);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	if (!buffer) {
+		munmap(data, size);
+		return NULL;
+	}
+	*data_out = data;
+	*size_out = size;
+	return buffer;
+}
+
+static bool create_buffer(bar_output *output, int width, int height) {
+	if (output->buffer) {
+		wl_buffer_destroy(output->buffer);
+		output->buffer = NULL;
+	}
+	if (output->buffer_data) {
+		munmap(output->buffer_data, output->buffer_size);
+		output->buffer_data = NULL;
+	}
+	output->buffer = create_shm_buffer(output->bar, width, height,
+	                                   &output->buffer_data, &output->buffer_size);
+	return output->buffer != NULL;
+}
+
+static void draw_output(bar_output *output) {
+	bar *bar = output->bar;
+
+	int H = output->height;
+
+	int x = 0;
+	int index = 0;
+	output->tag_count = 0;
+
+	output->layout_x = x;
+	output->layout_width = 0;
+	const char *symbol = output->has_state ? output->symbol : bar->layout_symbol;
+	if (symbol[0]) {
+		x += output->layout_width;
+	}
+
+	int right = output->width;
+	int title_x = x + BAR_PAD;
+	int max_width = right - title_x - BAR_PAD;
+	wl_surface_attach(output->surface, output->buffer, 0, 0);
+	wl_surface_commit(output->surface);
+}
 
 static void layer_surface_configure(
         void *data,
@@ -73,6 +171,8 @@ static void layer_surface_configure(
 	if (width > 0) output->width = width;
 	if (height > 0) output->height = height;
 	output->configured = true;
+
+	draw_output(output);
 }
 
 static void layer_surface_closed(void *data, struct zwlr_layer_surface_v1 *layer_surface) {
@@ -243,6 +343,9 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(bar.display) != 0) {
 			wl_display_dispatch_pending(bar.display);
 		}
+		if (bar.need_redraw) {
+			redraw_all(&bar);
+		}
 		wl_display_flush(bar.display);
 
 		struct pollfd fds[2] = {
@@ -254,6 +357,10 @@ int main(int argc, char **argv) {
 		wl_display_cancel_read(bar.display);
 
 		time_t now = time(NULL);
+
+		if (bar.need_redraw) {
+			redraw_all(&bar);
+		}
 	}
 	wl_display_disconnect(bar.display);
 	return 0;
