@@ -17,9 +17,18 @@
 #include <pango/pangocairo.h>
 #include <wayland-client.h>
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "ext-workspace-v1-client-protocol.h"
 #define BAR_PAD 6
+#define TAG_PAD 6
+#define MAX_TAG_SLOTS 16
 
 typedef struct bar bar;
+
+typedef struct {
+	int x;
+	int width;
+	struct ext_workspace_handle_v1 *handle;
+} tag_slot;
 
 typedef struct bar_output {
 	bar *bar;
@@ -34,15 +43,27 @@ typedef struct bar_output {
 	int width;
 	int height;
 	bool configured;
+	tag_slot tags[MAX_TAG_SLOTS];
 	int tag_count;
 	int layout_x;
 	int layout_width;
 	char name[64];
 	bool has_state;
+	uint32_t tagset;
+	uint32_t occupied;
 	char symbol[64];
 	char title[320];
 	struct wl_list link;
 } bar_output;
+
+typedef struct bar_workspace {
+	bar *bar;
+	struct ext_workspace_handle_v1 *handle;
+	char name[32];
+	uint32_t state;
+	uint32_t clients;
+	struct wl_list link;
+} bar_workspace;
 
 struct bar {
 	struct wl_display *display;
@@ -50,6 +71,7 @@ struct bar {
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
 	struct zwlr_layer_shell_v1 *layer_shell;
+	struct ext_workspace_manager_v1 *workspace_manager;
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 	struct wl_list outputs;
@@ -198,11 +220,32 @@ static void draw_output(bar_output *output) {
 	int x = 0;
 	int index = 0;
 	output->tag_count = 0;
+	bar_workspace *workspace;
+	wl_list_for_each(workspace, &bar->workspaces, link) {
+		bool active = workspace->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE;
+		bool urgent = workspace->state & EXT_WORKSPACE_HANDLE_V1_STATE_URGENT;
+		bool occupied = workspace->clients > 0;
+		if (output->has_state) {
+			active = output->tagset & (1u << index);
+			occupied = output->occupied & (1u << index);
+		}
+		index++;
+
+		int tw, th;
+		int w = tw + 2 * TAG_PAD;
+
+		if (output->tag_count < MAX_TAG_SLOTS) {
+			output->tags[output->tag_count++] = (tag_slot){ .x = x, .width = w, .handle = workspace->handle };
+		}
+		x += w;
+	}
 
 	output->layout_x = x;
 	output->layout_width = 0;
 	const char *symbol = output->has_state ? output->symbol : bar->layout_symbol;
 	if (symbol[0]) {
+		int tw, th;
+		output->layout_width = tw + 2 * TAG_PAD;
 		x += output->layout_width;
 	}
 
@@ -274,6 +317,166 @@ static void output_destroy(bar_output *output) {
 	free(output);
 }
 
+static void workspace_handle_id(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        const char *id
+    ) {
+}
+
+static void workspace_handle_name(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        const char *name
+    ) {
+	bar_workspace *workspace = data;
+	snprintf(workspace->name, sizeof(workspace->name), "%s", name);
+	workspace->bar->need_redraw = true;
+}
+
+static void workspace_handle_coordinates(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        struct wl_array *coordinates
+    ) {
+}
+
+static void workspace_handle_state(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        uint32_t state
+    ) {
+	bar_workspace *workspace = data;
+	workspace->state = state;
+	workspace->bar->need_redraw = true;
+}
+
+static void workspace_handle_clients(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        uint32_t count
+    ) {
+	bar_workspace *workspace = data;
+	workspace->clients = count;
+	workspace->bar->need_redraw = true;
+}
+
+static void workspace_handle_capabilities(
+        void *data,
+        struct ext_workspace_handle_v1 *handle,
+        uint32_t capabilities
+    ) {
+}
+
+static void workspace_handle_removed(void *data, struct ext_workspace_handle_v1 *handle) {
+	bar_workspace *workspace = data;
+	workspace->bar->need_redraw = true;
+	wl_list_remove(&workspace->link);
+	ext_workspace_handle_v1_destroy(handle);
+	free(workspace);
+}
+
+static const struct ext_workspace_handle_v1_listener workspace_listener = {
+	.id = workspace_handle_id,
+	.name = workspace_handle_name,
+	.coordinates = workspace_handle_coordinates,
+	.state = workspace_handle_state,
+	.clients = workspace_handle_clients,
+	.capabilities = workspace_handle_capabilities,
+	.removed = workspace_handle_removed,
+};
+
+static void workspace_group_handle_capabilities(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group,
+        uint32_t capabilities
+    ) {
+}
+
+static void workspace_group_handle_output_enter(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group,
+        struct wl_output *output
+    ) {
+}
+
+static void workspace_group_handle_output_leave(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group,
+        struct wl_output *output
+    ) {
+}
+
+static void workspace_group_handle_workspace_enter(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group,
+        struct ext_workspace_handle_v1 *workspace
+    ) {
+}
+
+static void workspace_group_handle_workspace_leave(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group,
+        struct ext_workspace_handle_v1 *workspace
+    ) {
+}
+
+static void workspace_group_handle_removed(
+        void *data,
+        struct ext_workspace_group_handle_v1 *group
+    ) {
+	ext_workspace_group_handle_v1_destroy(group);
+}
+
+static const struct ext_workspace_group_handle_v1_listener workspace_group_listener = {
+	.capabilities = workspace_group_handle_capabilities,
+	.output_enter = workspace_group_handle_output_enter,
+	.output_leave = workspace_group_handle_output_leave,
+	.workspace_enter = workspace_group_handle_workspace_enter,
+	.workspace_leave = workspace_group_handle_workspace_leave,
+	.removed = workspace_group_handle_removed,
+};
+
+static void workspace_manager_workspace_group(
+        void *data,
+        struct ext_workspace_manager_v1 *manager,
+        struct ext_workspace_group_handle_v1 *group
+    ) {
+	ext_workspace_group_handle_v1_add_listener(group, &workspace_group_listener, data);
+}
+
+static void workspace_manager_workspace(
+        void *data,
+        struct ext_workspace_manager_v1 *manager,
+        struct ext_workspace_handle_v1 *handle
+    ) {
+	bar *bar = data;
+
+	bar_workspace *workspace = calloc(1, sizeof(bar_workspace));
+	if (!workspace) return;
+
+	workspace->bar = bar;
+	workspace->handle = handle;
+	wl_list_insert(bar->workspaces.prev, &workspace->link);
+	ext_workspace_handle_v1_add_listener(handle, &workspace_listener, workspace);
+}
+
+static void workspace_manager_done(void *data, struct ext_workspace_manager_v1 *manager) {
+	bar *bar = data;
+	bar->need_redraw = true;
+}
+
+static void workspace_manager_finished(void *data, struct ext_workspace_manager_v1 *manager) {
+	ext_workspace_manager_v1_destroy(manager);
+}
+
+static const struct ext_workspace_manager_v1_listener workspace_manager_listener = {
+	.workspace_group = workspace_manager_workspace_group,
+	.workspace = workspace_manager_workspace,
+	.done = workspace_manager_done,
+	.finished = workspace_manager_finished,
+};
+
 static void output_handle_geometry(
         void *data,
         struct wl_output *wl_output,
@@ -340,6 +543,9 @@ static void registry_handle_global(
 		bar->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	} else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
 		bar->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
+	} else if (strcmp(interface, ext_workspace_manager_v1_interface.name) == 0) {
+		bar->workspace_manager = wl_registry_bind(registry, name, &ext_workspace_manager_v1_interface, 1);
+		ext_workspace_manager_v1_add_listener(bar->workspace_manager, &workspace_manager_listener, bar);
 	} else if (strcmp(interface, wl_seat_interface.name) == 0) {
 		if (!bar->seat) {
 			bar->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
