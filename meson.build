@@ -21,6 +21,7 @@ add_project_arguments(
 wayland_scanner = find_program('wayland-scanner')
 
 wayland_server = dependency('wayland-server')
+wayland_client = dependency('wayland-client')
 xkbcommon = dependency('xkbcommon')
 libdrm = dependency('libdrm')
 gbm = dependency('gbm')
@@ -32,6 +33,8 @@ libseat = dependency('libseat')
 xcb = dependency('xcb')
 xcb_composite = dependency('xcb-composite')
 xcursor = dependency('xcursor')
+cairo = dependency('cairo')
+pangocairo = dependency('pangocairo')
 libm = cc.find_library('m', required: false)
 
 server_protocols = [
@@ -53,6 +56,11 @@ server_protocols = [
   'wlr-foreign-toplevel-management-unstable-v1',
 ]
 
+client_protocols = [
+  'wlr-layer-shell-unstable-v1',
+  'xdg-shell',
+]
+
 server_proto_src = []
 foreach p : server_protocols
   xml = files('lib/owl/protocols' / p + '.xml')
@@ -66,6 +74,23 @@ foreach p : server_protocols
     p + '-private-code',
     input: xml,
     output: p + '-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
+
+client_proto_src = []
+foreach p : client_protocols
+  xml = files('lib/owl/protocols' / p + '.xml')
+  client_proto_src += custom_target(
+    p + '-client-header',
+    input: xml,
+    output: p + '-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+  )
+  client_proto_src += custom_target(
+    p + '-client-code',
+    input: xml,
+    output: p + '-client-protocol.c',
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
   )
 endforeach
@@ -146,6 +171,16 @@ executable(
   ),
   include_directories: include_directories('include'),
   dependencies: [owl_dep, lua_dep, wayland_server, xkbcommon, libm],
+  install: true,
+)
+
+executable(
+  'oxwc-bar',
+  files(
+    'bar/bar.c',
+  ),
+  client_proto_src,
+  dependencies: [wayland_client, cairo, pangocairo, libm],
   install: true,
 )
 
