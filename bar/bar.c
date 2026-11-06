@@ -18,6 +18,7 @@
 #include <wayland-client.h>
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-workspace-v1-client-protocol.h"
+#include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 #define BAR_PAD 6
 #define TAG_PAD 7
 #define MAX_TAG_SLOTS 16
@@ -65,6 +66,14 @@ typedef struct bar_workspace {
 	struct wl_list link;
 } bar_workspace;
 
+typedef struct bar_toplevel {
+	bar *bar;
+	struct zwlr_foreign_toplevel_handle_v1 *handle;
+	char title[256];
+	bool activated;
+	struct wl_list link;
+} bar_toplevel;
+
 struct bar {
 	struct wl_display *display;
 	struct wl_registry *registry;
@@ -72,6 +81,7 @@ struct bar {
 	struct wl_shm *shm;
 	struct zwlr_layer_shell_v1 *layer_shell;
 	struct ext_workspace_manager_v1 *workspace_manager;
+	struct zwlr_foreign_toplevel_manager_v1 *toplevel_manager;
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 	struct wl_list outputs;
@@ -185,6 +195,16 @@ static bool create_buffer(bar_output *output, int width, int height) {
 	return output->buffer != NULL;
 }
 
+static const char *active_title(bar *bar) {
+	bar_toplevel *toplevel;
+	wl_list_for_each(toplevel, &bar->toplevels, link) {
+		if (toplevel->activated && toplevel->title[0]) {
+			return toplevel->title;
+		}
+	}
+	return "";
+}
+
 static void text_size(PangoLayout *layout, const char *text, int *w, int *h) {
 	pango_layout_set_width(layout, -1);
 	pango_layout_set_text(layout, text, -1);
@@ -250,6 +270,8 @@ static void draw_output(bar_output *output) {
 	}
 
 	int right = output->width;
+
+	const char *title = output->has_state ? output->title : active_title(bar);
 	int title_x = x + BAR_PAD;
 	int max_width = right - title_x - BAR_PAD;
 	wl_surface_attach(output->surface, output->buffer, 0, 0);
@@ -477,6 +499,111 @@ static const struct ext_workspace_manager_v1_listener workspace_manager_listener
 	.finished = workspace_manager_finished,
 };
 
+static void toplevel_handle_title(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        const char *title
+    ) {
+	bar_toplevel *toplevel = data;
+	snprintf(toplevel->title, sizeof(toplevel->title), "%s", title);
+}
+
+static void toplevel_handle_app_id(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        const char *app_id
+    ) {
+}
+
+static void toplevel_handle_output_enter(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        struct wl_output *output
+    ) {
+}
+
+static void toplevel_handle_output_leave(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        struct wl_output *output
+    ) {
+}
+
+static void toplevel_handle_state(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        struct wl_array *state
+    ) {
+	bar_toplevel *toplevel = data;
+	toplevel->activated = false;
+
+	uint32_t *entry;
+	wl_array_for_each(entry, state) {
+		if (*entry == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_ACTIVATED) {
+			toplevel->activated = true;
+		}
+	}
+}
+
+static void toplevel_handle_done(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle) {
+	bar_toplevel *toplevel = data;
+	toplevel->bar->need_redraw = true;
+}
+
+static void toplevel_handle_closed(void *data, struct zwlr_foreign_toplevel_handle_v1 *handle) {
+	bar_toplevel *toplevel = data;
+	toplevel->bar->need_redraw = true;
+	wl_list_remove(&toplevel->link);
+	zwlr_foreign_toplevel_handle_v1_destroy(handle);
+	free(toplevel);
+}
+
+static void toplevel_handle_parent(
+        void *data,
+        struct zwlr_foreign_toplevel_handle_v1 *handle,
+        struct zwlr_foreign_toplevel_handle_v1 *parent
+    ) {
+}
+
+static const struct zwlr_foreign_toplevel_handle_v1_listener toplevel_listener = {
+	.title = toplevel_handle_title,
+	.app_id = toplevel_handle_app_id,
+	.output_enter = toplevel_handle_output_enter,
+	.output_leave = toplevel_handle_output_leave,
+	.state = toplevel_handle_state,
+	.done = toplevel_handle_done,
+	.closed = toplevel_handle_closed,
+	.parent = toplevel_handle_parent,
+};
+
+static void toplevel_manager_toplevel(
+        void *data,
+        struct zwlr_foreign_toplevel_manager_v1 *manager,
+        struct zwlr_foreign_toplevel_handle_v1 *handle
+    ) {
+	bar *bar = data;
+
+	bar_toplevel *toplevel = calloc(1, sizeof(bar_toplevel));
+	if (!toplevel) return;
+
+	toplevel->bar = bar;
+	toplevel->handle = handle;
+	wl_list_insert(&bar->toplevels, &toplevel->link);
+	zwlr_foreign_toplevel_handle_v1_add_listener(handle, &toplevel_listener, toplevel);
+}
+
+static void toplevel_manager_finished(
+        void *data,
+        struct zwlr_foreign_toplevel_manager_v1 *manager
+    ) {
+	zwlr_foreign_toplevel_manager_v1_destroy(manager);
+}
+
+static const struct zwlr_foreign_toplevel_manager_v1_listener toplevel_manager_listener = {
+	.toplevel = toplevel_manager_toplevel,
+	.finished = toplevel_manager_finished,
+};
+
 static void output_handle_geometry(
         void *data,
         struct wl_output *wl_output,
@@ -546,6 +673,9 @@ static void registry_handle_global(
 	} else if (strcmp(interface, ext_workspace_manager_v1_interface.name) == 0) {
 		bar->workspace_manager = wl_registry_bind(registry, name, &ext_workspace_manager_v1_interface, 1);
 		ext_workspace_manager_v1_add_listener(bar->workspace_manager, &workspace_manager_listener, bar);
+	} else if (strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name) == 0) {
+		bar->toplevel_manager = wl_registry_bind(registry, name, &zwlr_foreign_toplevel_manager_v1_interface, 3);
+		zwlr_foreign_toplevel_manager_v1_add_listener(bar->toplevel_manager, &toplevel_manager_listener, bar);
 	} else if (strcmp(interface, wl_seat_interface.name) == 0) {
 		if (!bar->seat) {
 			bar->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);

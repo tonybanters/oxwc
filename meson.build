@@ -59,6 +59,7 @@ server_protocols = [
 client_protocols = [
   'wlr-layer-shell-unstable-v1',
   'ext-workspace-v1',
+  'wlr-foreign-toplevel-management-unstable-v1',
   'xdg-shell',
 ]
 
