@@ -95,6 +95,8 @@ struct bar {
 	bool running;
 	bool need_redraw;
 	bool visible;
+
+	bar_config config;
 	PangoFontDescription *font;
 	char layout_symbol[64];
 
@@ -237,6 +239,7 @@ static void draw_text(
 
 static void draw_output(bar_output *output) {
 	bar *bar = output->bar;
+	bar_config *cfg = &bar->config;
 
 	if (output->width <= 0 || output->height <= 0) return;
 
@@ -255,6 +258,12 @@ static void draw_output(bar_output *output) {
 			occupied = output->occupied & (1u << index);
 		}
 		index++;
+		if (cfg->hide_vacant_tags && !active && !occupied && !urgent) continue;
+
+		bar_scheme *scheme = &cfg->scheme_normal;
+		if (urgent) scheme = &cfg->scheme_urgent;
+		else if (active) scheme = &cfg->scheme_selected;
+		else if (occupied) scheme = &cfg->scheme_occupied;
 
 		int tw, th;
 		int w = tw + 2 * TAG_PAD;
@@ -275,6 +284,19 @@ static void draw_output(bar_output *output) {
 	}
 
 	int right = output->width;
+	for (int i = cfg->block_count - 1; i >= 0; i--) {
+		bar_block *b = &cfg->blocks[i];
+		if (!b->text[0]) {
+			b->x = 0;
+			b->width = 0;
+			continue;
+		}
+		int tw, th;
+		int w = tw + 2 * BAR_PAD;
+		right -= w;
+		b->x = right;
+		b->width = w;
+	}
 
 	const char *title = output->has_state ? output->title : active_title(bar);
 	int title_x = x + BAR_PAD;
@@ -315,11 +337,21 @@ static void output_create_bar(bar_output *output) {
 	bar *bar = output->bar;
 
 	if (!bar->compositor || !bar->layer_shell || output->surface || !bar->visible) return;
+
+	int height = bar->config.height;
 	output->surface = wl_compositor_create_surface(bar->compositor);
 	output->layer_surface = zwlr_layer_shell_v1_get_layer_surface(bar->layer_shell,
 		output->surface, output->wl_output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "oxwc-bar");
 
 	zwlr_layer_surface_v1_add_listener(output->layer_surface, &layer_surface_listener, output);
+	zwlr_layer_surface_v1_set_size(output->layer_surface, 0, height);
+	uint32_t edge = bar->config.position_bottom
+		? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+	zwlr_layer_surface_v1_set_anchor(output->layer_surface,
+		edge | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+	zwlr_layer_surface_v1_set_exclusive_zone(output->layer_surface, height);
+
+	output->height = height;
 	output->configured = false;
 	wl_surface_commit(output->surface);
 }
@@ -677,6 +709,10 @@ static void pointer_handle_button(
 			return;
 		}
 	}
+
+	for (int i = 0; i < bar->config.block_count; i++) {
+		bar_block *b = &bar->config.blocks[i];
+	}
 }
 
 static void pointer_handle_axis(
@@ -802,6 +838,8 @@ int main(int argc, char **argv) {
 	wl_list_init(&bar.outputs);
 	wl_list_init(&bar.workspaces);
 	wl_list_init(&bar.toplevels);
+	bar.font = font_from_fontconfig(bar.config.font);
+	bar_blocks_update(&bar.config, time(NULL), true);
 
 	bar.display = wl_display_connect(NULL);
 	if (!bar.display) {
@@ -838,10 +876,29 @@ int main(int argc, char **argv) {
 			{ .fd = bar.ipc_fd, .events = POLLIN },
 		};
 		int nfds = bar.ipc_fd >= 0 ? 2 : 1;
+		int timeout = bar_blocks_ms_until_due(&bar.config, time(NULL));
 
-		wl_display_cancel_read(bar.display);
+		int ready = poll(fds, nfds, timeout);
+		if (ready < 0 && errno != EINTR) {
+			wl_display_cancel_read(bar.display);
+			break;
+		}
+
+		if (ready > 0 && (fds[0].revents & POLLIN)) {
+			if (wl_display_read_events(bar.display) < 0) break;
+			if (wl_display_dispatch_pending(bar.display) < 0) break;
+		} else {
+			wl_display_cancel_read(bar.display);
+		}
 
 		time_t now = time(NULL);
+		for (int i = 0; i < bar.config.block_count; i++) {
+			if (bar.config.blocks[i].next_update <= now) {
+				bar_blocks_update(&bar.config, now, false);
+				bar.need_redraw = true;
+				break;
+			}
+		}
 
 		if (bar.need_redraw) {
 			redraw_all(&bar);
