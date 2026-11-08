@@ -663,6 +663,8 @@ static void pointer_handle_button(
     ) {
 	bar *bar = data;
 
+	if (state != WL_POINTER_BUTTON_STATE_PRESSED) return;
+
 	bar_output *output = bar->pointer_output;
 	if (!output || button != BTN_LEFT) return;
 
