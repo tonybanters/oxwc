@@ -19,6 +19,8 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-workspace-v1-client-protocol.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
+
+#define BTN_LEFT 0x110
 #define BAR_PAD 6
 #define TAG_PAD 7
 #define MAX_TAG_SLOTS 16
@@ -88,6 +90,8 @@ struct bar {
 	struct wl_list workspaces;
 	struct wl_list toplevels;
 	bar_output *pointer_output;
+	bool pointer_on_overlay;
+	double pointer_x;
 	bool running;
 	bool need_redraw;
 	bool visible;
@@ -95,6 +99,7 @@ struct bar {
 	char layout_symbol[64];
 
 	int ipc_fd;
+	struct wl_surface *overlay_surface;
 };
 
 static void draw_output(bar_output *output);
@@ -604,6 +609,91 @@ static const struct zwlr_foreign_toplevel_manager_v1_listener toplevel_manager_l
 	.finished = toplevel_manager_finished,
 };
 
+static void pointer_handle_enter(
+        void *data,
+        struct wl_pointer *pointer,
+        uint32_t serial,
+        struct wl_surface *surface,
+        wl_fixed_t x,
+        wl_fixed_t y
+    ) {
+	bar *bar = data;
+
+	bar->pointer_output = NULL;
+	bar->pointer_on_overlay = surface && surface == bar->overlay_surface;
+	bar_output *output;
+	wl_list_for_each(output, &bar->outputs, link) {
+		if (output->surface == surface) {
+			bar->pointer_output = output;
+			break;
+		}
+	}
+	bar->pointer_x = wl_fixed_to_double(x);
+}
+
+static void pointer_handle_leave(
+        void *data,
+        struct wl_pointer *pointer,
+        uint32_t serial,
+        struct wl_surface *surface
+    ) {
+	bar *bar = data;
+	bar->pointer_output = NULL;
+	bar->pointer_on_overlay = false;
+}
+
+static void pointer_handle_motion(
+        void *data,
+        struct wl_pointer *pointer,
+        uint32_t time,
+        wl_fixed_t x,
+        wl_fixed_t y
+    ) {
+	bar *bar = data;
+	bar->pointer_x = wl_fixed_to_double(x);
+}
+
+static void pointer_handle_button(
+        void *data,
+        struct wl_pointer *pointer,
+        uint32_t serial,
+        uint32_t time,
+        uint32_t button,
+        uint32_t state
+    ) {
+	bar *bar = data;
+
+	bar_output *output = bar->pointer_output;
+	if (!output || button != BTN_LEFT) return;
+
+	int x = (int)bar->pointer_x;
+	for (int i = 0; i < output->tag_count; i++) {
+		tag_slot *slot = &output->tags[i];
+		if (x >= slot->x && x < slot->x + slot->width) {
+			ext_workspace_handle_v1_activate(slot->handle);
+			ext_workspace_manager_v1_commit(bar->workspace_manager);
+			return;
+		}
+	}
+}
+
+static void pointer_handle_axis(
+        void *data,
+        struct wl_pointer *pointer,
+        uint32_t time,
+        uint32_t axis,
+        wl_fixed_t value
+    ) {
+}
+
+static const struct wl_pointer_listener pointer_listener = {
+	.enter = pointer_handle_enter,
+	.leave = pointer_handle_leave,
+	.motion = pointer_handle_motion,
+	.button = pointer_handle_button,
+	.axis = pointer_handle_axis,
+};
+
 static void output_handle_geometry(
         void *data,
         struct wl_output *wl_output,
@@ -680,6 +770,7 @@ static void registry_handle_global(
 		if (!bar->seat) {
 			bar->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
 			bar->pointer = wl_seat_get_pointer(bar->seat);
+			wl_pointer_add_listener(bar->pointer, &pointer_listener, bar);
 		}
 	}
 }
