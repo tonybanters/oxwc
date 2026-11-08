@@ -1984,6 +1984,13 @@ bool server_dispatch(
 }
 
 static void run_keybind(oxwc_server *server, oxwc_keybind *kb) {
+	if (kb->action == ACTION_LUA) {
+		config_call_lua(server, kb->arg.ref);
+	} else if (kb->action == ACTION_SPAWN) {
+		server_dispatch(server, kb->action, 0, kb->arg.cmd);
+	} else {
+		server_dispatch(server, kb->action, kb->arg.i, NULL);
+	}
 }
 
 static bool is_modifier_keysym(uint32_t keysym) {

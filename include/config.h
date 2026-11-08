@@ -15,6 +15,7 @@ typedef struct lua_State lua_State;
 #define OXWC_MAX_TAGS 12
 #define OXWC_MAX_AUTOSTART 32
 #define OXWC_MAX_CHORD 4
+#define OXWC_MAX_BAR_BLOCKS 16
 
 typedef enum {
 	ACTION_NONE,
@@ -133,6 +134,20 @@ typedef struct {
 } oxwc_bar_scheme;
 
 typedef struct {
+	char *type;
+	char *format;
+	char *arg;
+	char *charging;
+	char *discharging;
+	char *full;
+	char *battery_name;
+	char *click;
+	char *color;
+	int interval;
+	bool underline;
+} oxwc_bar_block;
+
+typedef struct {
 	char *font;
 	bool position_bottom;
 	int height;
@@ -141,6 +156,7 @@ typedef struct {
 	oxwc_bar_scheme scheme_selected;
 	oxwc_bar_scheme scheme_occupied;
 	oxwc_bar_scheme scheme_urgent;
+	oxwc_bar_block blocks[OXWC_MAX_BAR_BLOCKS];
 	int block_count;
 } oxwc_bar_config;
 

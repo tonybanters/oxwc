@@ -162,6 +162,19 @@ static void free_scheme(oxwc_bar_scheme *s) {
 	memset(s, 0, sizeof(*s));
 }
 
+static void free_bar_block(oxwc_bar_block *b) {
+	free(b->type);
+	free(b->format);
+	free(b->arg);
+	free(b->charging);
+	free(b->discharging);
+	free(b->full);
+	free(b->battery_name);
+	free(b->click);
+	free(b->color);
+	memset(b, 0, sizeof(*b));
+}
+
 static void config_set_defaults(oxwc_config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gap_inner = 5;
@@ -200,6 +213,11 @@ static void config_set_defaults(oxwc_config *config) {
 	set_scheme(&bar->scheme_selected, "#1a1b26", "#7aa2f7", "#7aa2f7");
 	set_scheme(&bar->scheme_occupied, "#c0cbf5", "#414565", "#414565");
 	set_scheme(&bar->scheme_urgent, "#1a1b26", "#f7768e", "#f7768e");
+	oxwc_bar_block *b = &bar->blocks[bar->block_count++];
+	b->type = strdup("datetime");
+	b->format = strdup("{}");
+	b->arg = strdup("%a %b %d  %H:%M");
+	b->interval = 60;
 }
 
 static void config_free_strings(oxwc_config *config) {
@@ -208,6 +226,8 @@ static void config_free_strings(oxwc_config *config) {
 		free(config->window_rules[i].title);
 	}
 	for (int i = 0; i < config->keybind_count; i++) {
+		if (config->keybinds[i].action == ACTION_SPAWN)
+			free(config->keybinds[i].arg.cmd);
 		free(config->keybinds[i].description);
 	}
 	for (int i = 0; i < config->output_config_count; i++) {
@@ -236,6 +256,7 @@ static void config_free_strings(oxwc_config *config) {
 	free_scheme(&bar->scheme_selected);
 	free_scheme(&bar->scheme_occupied);
 	free_scheme(&bar->scheme_urgent);
+	for (int i = 0; i < bar->block_count; i++) free_bar_block(&bar->blocks[i]);
 	memset(config, 0, sizeof(*config));
 }
 
@@ -648,6 +669,7 @@ static void read_action(lua_State *L, int idx, oxwc_keybind *bind) {
 	if (lua_isfunction(L, idx)) {
 		lua_pushvalue(L, idx);
 		bind->action = ACTION_LUA;
+		bind->arg.ref = luaL_ref(L, LUA_REGISTRYINDEX);
 		return;
 	}
 	if (lua_isstring(L, idx)) {
@@ -664,6 +686,13 @@ static void read_action(lua_State *L, int idx, oxwc_keybind *bind) {
 	if (bind->action == ACTION_NONE || bind->action == ACTION_LUA) luaL_error(L, "unknown action '%s'", name);
 
 	lua_getfield(L, idx, "arg");
+	if (bind->action == ACTION_SPAWN) {
+		bind->arg.cmd = strdup(luaL_checkstring(L, -1));
+	} else if (lua_isinteger(L, -1)) {
+		bind->arg.i = (int32_t)lua_tointeger(L, -1);
+	} else if (lua_isnumber(L, -1)) {
+		bind->arg.i = (int32_t)(lua_tonumber(L, -1) * 100.0);
+	}
 	lua_pop(L, 1);
 }
 
@@ -825,11 +854,65 @@ static int l_bar_set_scheme_urgent(lua_State *L) { return bar_scheme(L, &cfg(L)-
 static int l_bar_set_blocks(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	oxwc_bar_config *bar = &cfg(L)->bar;
+	for (int i = 0; i < bar->block_count; i++) free_bar_block(&bar->blocks[i]);
 	bar->block_count = 0;
 
 	lua_Integer n = luaL_len(L, 1);
+	for (lua_Integer i = 1; i <= n && bar->block_count < OXWC_MAX_BAR_BLOCKS; i++) {
+		lua_geti(L, 1, i);
+		if (!lua_istable(L, -1)) return luaL_error(L, "block %d is not an oxwc.bar.block", (int)i);
+		const char *type = opt_field_string(L, -1, "__block");
+		if (!type) return luaL_error(L, "block %d is not an oxwc.bar.block", (int)i);
+
+		oxwc_bar_block *b = &bar->blocks[bar->block_count++];
+		memset(b, 0, sizeof(*b));
+		b->type = strdup(type);
+		const char *format = opt_field_string(L, -1, "format");
+		b->format = strdup(format ? format : "{}");
+		b->interval = (int)opt_field_number(L, -1, "interval", strcmp(type, "datetime") == 0 ? 60 : 5);
+		if (b->interval < 1) b->interval = 1;
+		b->underline = opt_field_bool(L, -1, "underline", false);
+		const char *s;
+		if ((s = opt_field_string(L, -1, "color"))) b->color = strdup(s);
+
+		const char *arg = NULL;
+		if (strcmp(type, "static") == 0) arg = opt_field_string(L, -1, "text");
+		else if (strcmp(type, "datetime") == 0) {
+			arg = opt_field_string(L, -1, "date_format");
+			if (!arg) arg = "%H:%M";
+		} else if (strcmp(type, "shell") == 0) arg = opt_field_string(L, -1, "command");
+		if (arg) b->arg = strdup(arg);
+
+		if ((s = opt_field_string(L, -1, "charging"))) b->charging = strdup(s);
+		if ((s = opt_field_string(L, -1, "discharging"))) b->discharging = strdup(s);
+		if ((s = opt_field_string(L, -1, "full"))) b->full = strdup(s);
+		if ((s = opt_field_string(L, -1, "battery_name"))) b->battery_name = strdup(s);
+
+		lua_getfield(L, -1, "click");
+		if (lua_isstring(L, -1)) b->click = strdup(lua_tostring(L, -1));
+		else if (lua_istable(L, -1) && (s = opt_field_string(L, -1, "command"))) b->click = strdup(s);
+		lua_pop(L, 1);
+
+		lua_pop(L, 1);
+	}
 	return 0;
 }
+
+static int bar_block(lua_State *L, const char *type) {
+	if (lua_isnoneornil(L, 1)) lua_newtable(L);
+	else luaL_checktype(L, 1, LUA_TTABLE);
+	lua_pushvalue(L, 1);
+	lua_pushstring(L, type);
+	lua_setfield(L, -2, "__block");
+	return 1;
+}
+
+static int l_bar_block_static(lua_State *L) { return bar_block(L, "static"); }
+static int l_bar_block_datetime(lua_State *L) { return bar_block(L, "datetime"); }
+static int l_bar_block_ram(lua_State *L) { return bar_block(L, "ram"); }
+static int l_bar_block_battery(lua_State *L) { return bar_block(L, "battery"); }
+static int l_bar_block_cpu_temp(lua_State *L) { return bar_block(L, "cpu_temp"); }
+static int l_bar_block_shell(lua_State *L) { return bar_block(L, "shell"); }
 
 static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
@@ -957,6 +1040,16 @@ static const luaL_Reg bar_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg bar_block_funcs[] = {
+	{"static", l_bar_block_static},
+	{"datetime", l_bar_block_datetime},
+	{"ram", l_bar_block_ram},
+	{"battery", l_bar_block_battery},
+	{"cpu_temp", l_bar_block_cpu_temp},
+	{"shell", l_bar_block_shell},
+	{NULL, NULL},
+};
+
 static void register_module(lua_State *L, const char *name, const luaL_Reg *funcs) {
 	lua_newtable(L);
 	luaL_setfuncs(L, funcs, 0);
@@ -977,6 +1070,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "key", key_funcs);
 	register_module(L, "scroll", scroll_funcs);
 	luaL_newlib(L, bar_funcs);
+	register_module(L, "block", bar_block_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
 }
