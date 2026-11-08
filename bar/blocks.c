@@ -47,6 +47,16 @@ static void format_replace(
 	out[o] = '\0';
 }
 
+static bool read_first_line(const char *path, char *buf, size_t len) {
+	FILE *f = fopen(path, "r");
+	if (!f) return false;
+	bool ok = fgets(buf, (int)len, f) != NULL;
+	fclose(f);
+	if (!ok) return false;
+	buf[strcspn(buf, "\n")] = '\0';
+	return true;
+}
+
 static void update_datetime(bar_block *b, time_t now) {
 	struct tm tm_now;
 	localtime_r(&now, &tm_now);
@@ -63,6 +73,46 @@ static void update_static(bar_block *b) {
 	format_replace(b->format, b->text, sizeof(b->text), keys, values);
 }
 
+static void update_shell(bar_block *b) {
+	char buf[256] = "";
+	if (b->arg) {
+		FILE *p = popen(b->arg, "r");
+		if (p) {
+			if (!fgets(buf, sizeof(buf), p)) buf[0] = '\0';
+			pclose(p);
+			buf[strcspn(buf, "\n")] = '\0';
+		}
+	}
+	const char *keys[] = { "", NULL };
+	const char *values[] = { buf };
+	format_replace(b->format, b->text, sizeof(b->text), keys, values);
+}
+
+static void update_ram(bar_block *b) {
+	long total_kb = 0, avail_kb = 0;
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (f) {
+		char line[128];
+		while (fgets(line, sizeof(line), f)) {
+			if (sscanf(line, "MemTotal: %ld kB", &total_kb) == 1) continue;
+			if (sscanf(line, "MemAvailable: %ld kB", &avail_kb) == 1) continue;
+		}
+		fclose(f);
+	}
+	double total_gb = total_kb / 1048576.0;
+	double used_gb = (total_kb - avail_kb) / 1048576.0;
+	int percent = total_kb > 0 ? (int)((total_kb - avail_kb) * 100 / total_kb) : 0;
+
+	char used[32], total[32], pct[16], bare[64];
+	snprintf(used, sizeof(used), "%.1f", used_gb);
+	snprintf(total, sizeof(total), "%.1f", total_gb);
+	snprintf(pct, sizeof(pct), "%d", percent);
+	snprintf(bare, sizeof(bare), "%.1f/%.1f GB", used_gb, total_gb);
+	const char *keys[] = { "", "used", "total", "percent", NULL };
+	const char *values[] = { bare, used, total, pct };
+	format_replace(b->format, b->text, sizeof(b->text), keys, values);
+}
+
 void bar_blocks_update(bar_config *config, time_t now, bool force) {
 	for (int i = 0; i < config->block_count; i++) {
 		bar_block *b = &config->blocks[i];
@@ -70,6 +120,8 @@ void bar_blocks_update(bar_config *config, time_t now, bool force) {
 		switch (b->type) {
 		case BLOCK_STATIC: update_static(b); break;
 		case BLOCK_DATETIME: update_datetime(b, now); break;
+		case BLOCK_RAM: update_ram(b); break;
+		case BLOCK_SHELL: update_shell(b); break;
 		}
 		if (b->type == BLOCK_DATETIME && b->interval >= 60) {
 			b->next_update = now + (b->interval - now % b->interval);
