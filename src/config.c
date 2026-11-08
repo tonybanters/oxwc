@@ -208,7 +208,7 @@ static void config_set_defaults(oxwc_config *config) {
 
 	oxwc_bar_config *bar = &config->bar;
 	bar->font = strdup("monospace:style=Bold:size=10");
-	bar->height = 24;
+	bar->height = 30;
 	set_scheme(&bar->scheme_normal, "#c0cbf5", "#1a1b26", "#1a1b26");
 	set_scheme(&bar->scheme_selected, "#1a1b26", "#7aa2f7", "#7aa2f7");
 	set_scheme(&bar->scheme_occupied, "#c0cbf5", "#414565", "#414565");
