@@ -113,6 +113,66 @@ static void update_ram(bar_block *b) {
 	format_replace(b->format, b->text, sizeof(b->text), keys, values);
 }
 
+static bool find_battery(bar_block *b, char *dir, size_t len) {
+	if (b->battery_name) {
+		snprintf(dir, len, "/sys/class/power_supply/%.200s", b->battery_name);
+		return true;
+	}
+	DIR *d = opendir("/sys/class/power_supply");
+	if (!d) return false;
+	struct dirent *e;
+	bool found = false;
+	while ((e = readdir(d))) {
+		if (strncmp(e->d_name, "BAT", 3) == 0) {
+			snprintf(dir, len, "/sys/class/power_supply/%.200s", e->d_name);
+			found = true;
+			break;
+		}
+	}
+	closedir(d);
+	return found;
+}
+
+static void update_battery(bar_block *b) {
+	char dir[256];
+	if (!find_battery(b, dir, sizeof(dir))) {
+		snprintf(b->text, sizeof(b->text), "%s", "");
+		return;
+	}
+
+	char path[768], cap[16] = "0", status[32] = "Unknown";
+	snprintf(path, sizeof(path), "%s/capacity", dir);
+	read_first_line(path, cap, sizeof(cap));
+	snprintf(path, sizeof(path), "%s/status", dir);
+	read_first_line(path, status, sizeof(status));
+
+	const char *fmt = b->format;
+	if (strcmp(status, "Charging") == 0) {
+		if (b->charging) fmt = b->charging;
+	} else if (strcmp(status, "Full") == 0 || strcmp(status, "Not charging") == 0) {
+		if (b->full) fmt = b->full;
+	} else if (b->discharging) {
+		fmt = b->discharging;
+	}
+
+	const char *keys[] = { "", "percent", "status", NULL };
+	const char *values[] = { cap, cap, status };
+	format_replace(fmt, b->text, sizeof(b->text), keys, values);
+}
+
+static void update_cpu_temp(bar_block *b) {
+	char buf[32] = "0";
+	const char *path = b->arg ? b->arg : "/sys/class/thermal/thermal_zone0/temp";
+	read_first_line(path, buf, sizeof(buf));
+	int milli = atoi(buf);
+	char temp[16], bare[32];
+	snprintf(temp, sizeof(temp), "%d", milli / 1000);
+	snprintf(bare, sizeof(bare), "%d°C", milli / 1000);
+	const char *keys[] = { "", "temp", NULL };
+	const char *values[] = { bare, temp };
+	format_replace(b->format, b->text, sizeof(b->text), keys, values);
+}
+
 void bar_blocks_update(bar_config *config, time_t now, bool force) {
 	for (int i = 0; i < config->block_count; i++) {
 		bar_block *b = &config->blocks[i];
@@ -121,6 +181,8 @@ void bar_blocks_update(bar_config *config, time_t now, bool force) {
 		case BLOCK_STATIC: update_static(b); break;
 		case BLOCK_DATETIME: update_datetime(b, now); break;
 		case BLOCK_RAM: update_ram(b); break;
+		case BLOCK_BATTERY: update_battery(b); break;
+		case BLOCK_CPU_TEMP: update_cpu_temp(b); break;
 		case BLOCK_SHELL: update_shell(b); break;
 		}
 		if (b->type == BLOCK_DATETIME && b->interval >= 60) {

@@ -26,6 +26,10 @@ typedef struct {
 	bar_block_type type;
 	char *format;
 	char *arg;
+	char *charging;
+	char *discharging;
+	char *full;
+	char *battery_name;
 	int interval;
 	bool underline;
 	char text[512];
