@@ -97,6 +97,7 @@ struct bar {
 	bool visible;
 
 	bar_config config;
+	bool config_synced;
 	PangoFontDescription *font;
 	char layout_symbol[64];
 
@@ -641,6 +642,18 @@ static const struct zwlr_foreign_toplevel_manager_v1_listener toplevel_manager_l
 	.finished = toplevel_manager_finished,
 };
 
+static void ipc_send_oneshot(const char *line) {
+	int fd = bar_ipc_connect();
+	if (fd < 0) return;
+	if (write(fd, line, strlen(line)) < 0 || write(fd, "\n", 1) < 0) {
+		close(fd);
+		return;
+	}
+	char buf[256];
+	while (read(fd, buf, sizeof(buf)) > 0) {}
+	close(fd);
+}
+
 static void pointer_handle_enter(
         void *data,
         struct wl_pointer *pointer,
@@ -710,6 +723,11 @@ static void pointer_handle_button(
 		}
 	}
 
+	if (output->layout_width > 0 && x >= output->layout_x && x < output->layout_x + output->layout_width) {
+		ipc_send_oneshot("dispatch cycle-layout");
+		return;
+	}
+
 	for (int i = 0; i < bar->config.block_count; i++) {
 		bar_block *b = &bar->config.blocks[i];
 	}
@@ -765,6 +783,7 @@ static void output_handle_scale(void *data, struct wl_output *wl_output, int32_t
 static void output_handle_name(void *data, struct wl_output *wl_output, const char *name) {
 	bar_output *output = data;
 	snprintf(output->name, sizeof(output->name), "%s", name);
+	ipc_send_oneshot("outputs");
 }
 
 static void output_handle_description(
@@ -838,6 +857,9 @@ int main(int argc, char **argv) {
 	wl_list_init(&bar.outputs);
 	wl_list_init(&bar.workspaces);
 	wl_list_init(&bar.toplevels);
+
+	bar_config_defaults(&bar.config);
+	bar.config_synced = bar_config_fetch(&bar.config);
 	bar.font = font_from_fontconfig(bar.config.font);
 	bar_blocks_update(&bar.config, time(NULL), true);
 

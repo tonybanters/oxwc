@@ -10,6 +10,8 @@
 #define BAR_MAX_BLOCKS 16
 
 typedef struct {
+	float fg[3];
+	float bg[3];
 	float underline[3];
 } bar_scheme;
 
@@ -30,7 +32,9 @@ typedef struct {
 	char *discharging;
 	char *full;
 	char *battery_name;
+	char *click;
 	int interval;
+	float color[3];
 	bool underline;
 	char text[512];
 	time_t next_update;
@@ -50,6 +54,11 @@ typedef struct {
 	bar_block blocks[BAR_MAX_BLOCKS];
 	int block_count;
 } bar_config;
+
+void bar_config_defaults(bar_config *config);
+void bar_config_free(bar_config *config);
+bool bar_config_fetch(bar_config *config);
+int bar_ipc_connect(void);
 
 void bar_blocks_update(bar_config *config, time_t now, bool force);
 int bar_blocks_ms_until_due(bar_config *config, time_t now);
