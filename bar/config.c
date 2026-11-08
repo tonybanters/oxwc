@@ -106,6 +106,7 @@ static void parse_block(bar_config *config, char *rest, bool *blocks_reset) {
 		config->block_count = 0;
 		*blocks_reset = true;
 	}
+	if (config->block_count >= BAR_MAX_BLOCKS) return;
 
 	char *fields[11] = {0};
 	for (int i = 0; i < 11 && rest; i++) fields[i] = strsep(&rest, "\t");
