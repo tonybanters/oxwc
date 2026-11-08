@@ -127,6 +127,24 @@ typedef struct {
 } oxwc_output_config;
 
 typedef struct {
+	char *fg;
+	char *bg;
+	char *underline;
+} oxwc_bar_scheme;
+
+typedef struct {
+	char *font;
+	bool position_bottom;
+	int height;
+	bool hide_vacant_tags;
+	oxwc_bar_scheme scheme_normal;
+	oxwc_bar_scheme scheme_selected;
+	oxwc_bar_scheme scheme_occupied;
+	oxwc_bar_scheme scheme_urgent;
+	int block_count;
+} oxwc_bar_config;
+
+typedef struct {
 	int gap_inner;
 	int gap_outer;
 	bool smart_gaps;
@@ -173,6 +191,8 @@ typedef struct {
 
 	oxwc_output_config output_configs[OXWC_MAX_OUTPUT_CONFIGS];
 	int output_config_count;
+
+	oxwc_bar_config bar;
 } oxwc_config;
 
 bool config_init(oxwc_server *server, const char *path);

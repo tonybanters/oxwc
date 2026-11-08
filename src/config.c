@@ -144,6 +144,24 @@ static bool parse_color(const char *str, float *out) {
 	return true;
 }
 
+static void set_scheme(
+        oxwc_bar_scheme *s,
+        const char *fg,
+        const char *bg,
+        const char *ul
+    ) {
+	set_string(&s->fg, fg);
+	set_string(&s->bg, bg);
+	set_string(&s->underline, ul);
+}
+
+static void free_scheme(oxwc_bar_scheme *s) {
+	free(s->fg);
+	free(s->bg);
+	free(s->underline);
+	memset(s, 0, sizeof(*s));
+}
+
 static void config_set_defaults(oxwc_config *config) {
 	memset(config, 0, sizeof(*config));
 	config->gap_inner = 5;
@@ -174,6 +192,14 @@ static void config_set_defaults(oxwc_config *config) {
 	config->natural_scroll = false;
 	config->warp_cursor = true;
 	config->warp_cursor_on_send = true;
+
+	oxwc_bar_config *bar = &config->bar;
+	bar->font = strdup("monospace:style=Bold:size=10");
+	bar->height = 24;
+	set_scheme(&bar->scheme_normal, "#c0cbf5", "#1a1b26", "#1a1b26");
+	set_scheme(&bar->scheme_selected, "#1a1b26", "#7aa2f7", "#7aa2f7");
+	set_scheme(&bar->scheme_occupied, "#c0cbf5", "#414565", "#414565");
+	set_scheme(&bar->scheme_urgent, "#1a1b26", "#f7768e", "#f7768e");
 }
 
 static void config_free_strings(oxwc_config *config) {
@@ -203,6 +229,13 @@ static void config_free_strings(oxwc_config *config) {
 	free(config->xkb_options);
 	free(config->accel_profile);
 	free(config->cursor_theme);
+
+	oxwc_bar_config *bar = &config->bar;
+	free(bar->font);
+	free_scheme(&bar->scheme_normal);
+	free_scheme(&bar->scheme_selected);
+	free_scheme(&bar->scheme_occupied);
+	free_scheme(&bar->scheme_urgent);
 	memset(config, 0, sizeof(*config));
 }
 
@@ -339,6 +372,7 @@ static int l_spawn(lua_State *L) {
 static int l_spawn_terminal(lua_State *L) { return action_simple(L, "spawn-terminal"); }
 static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
 static int l_reload(lua_State *L) { return action_simple(L, "reload-config"); }
+static int l_toggle_bar(lua_State *L) { return action_simple(L, "toggle-bar"); }
 static int l_toggle_gaps(lua_State *L) { return action_simple(L, "toggle-gaps"); }
 static int l_set_master_factor(lua_State *L) { return action_int(L, "adjust-master-factor", 5); }
 static int l_inc_num_master(lua_State *L) { return action_int(L, "inc-num-master", 1); }
@@ -752,12 +786,58 @@ static int l_output_set(lua_State *L) {
 	return 0;
 }
 
+static int l_bar_set_font(lua_State *L) {
+	set_string(&cfg(L)->bar.font, luaL_checkstring(L, 1));
+	return 0;
+}
+
+static int l_bar_set_position(lua_State *L) {
+	const char *pos = luaL_checkstring(L, 1);
+	if (strcasecmp(pos, "top") != 0 && strcasecmp(pos, "bottom") != 0)
+		return luaL_error(L, "bar position must be 'top' or 'bottom'");
+	cfg(L)->bar.position_bottom = strcasecmp(pos, "bottom") == 0;
+	return 0;
+}
+
+static int l_bar_set_height(lua_State *L) {
+	cfg(L)->bar.height = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+static int l_bar_set_hide_vacant_tags(lua_State *L) {
+	cfg(L)->bar.hide_vacant_tags = lua_toboolean(L, 1);
+	return 0;
+}
+
+static int bar_scheme(lua_State *L, oxwc_bar_scheme *scheme) {
+	const char *fg = luaL_checkstring(L, 1);
+	const char *bg = luaL_checkstring(L, 2);
+	const char *ul = luaL_optstring(L, 3, bg);
+	set_scheme(scheme, fg, bg, ul);
+	return 0;
+}
+
+static int l_bar_set_scheme_normal(lua_State *L) { return bar_scheme(L, &cfg(L)->bar.scheme_normal); }
+static int l_bar_set_scheme_selected(lua_State *L) { return bar_scheme(L, &cfg(L)->bar.scheme_selected); }
+static int l_bar_set_scheme_occupied(lua_State *L) { return bar_scheme(L, &cfg(L)->bar.scheme_occupied); }
+static int l_bar_set_scheme_urgent(lua_State *L) { return bar_scheme(L, &cfg(L)->bar.scheme_urgent); }
+
+static int l_bar_set_blocks(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_bar_config *bar = &cfg(L)->bar;
+	bar->block_count = 0;
+
+	lua_Integer n = luaL_len(L, 1);
+	return 0;
+}
+
 static const luaL_Reg oxwc_funcs[] = {
 	{"spawn", l_spawn},
 	{"spawn_terminal", l_spawn_terminal},
 	{"quit", l_quit},
 	{"reload", l_reload},
 	{"restart", l_reload},
+	{"toggle_bar", l_toggle_bar},
 	{"toggle_gaps", l_toggle_gaps},
 	{"set_master_factor", l_set_master_factor},
 	{"inc_num_master", l_inc_num_master},
@@ -864,6 +944,19 @@ static const luaL_Reg scroll_funcs[] = {
 	{NULL, NULL},
 };
 
+static const luaL_Reg bar_funcs[] = {
+	{"set_font", l_bar_set_font},
+	{"set_position", l_bar_set_position},
+	{"set_height", l_bar_set_height},
+	{"set_hide_vacant_tags", l_bar_set_hide_vacant_tags},
+	{"set_scheme_normal", l_bar_set_scheme_normal},
+	{"set_scheme_selected", l_bar_set_scheme_selected},
+	{"set_scheme_occupied", l_bar_set_scheme_occupied},
+	{"set_scheme_urgent", l_bar_set_scheme_urgent},
+	{"set_blocks", l_bar_set_blocks},
+	{NULL, NULL},
+};
+
 static void register_module(lua_State *L, const char *name, const luaL_Reg *funcs) {
 	lua_newtable(L);
 	luaL_setfuncs(L, funcs, 0);
@@ -883,6 +976,7 @@ static void register_api(lua_State *L) {
 	register_module(L, "rule", rule_funcs);
 	register_module(L, "key", key_funcs);
 	register_module(L, "scroll", scroll_funcs);
+	luaL_newlib(L, bar_funcs);
 	lua_setfield(L, -2, "bar");
 	lua_setglobal(L, "oxwc");
 }
