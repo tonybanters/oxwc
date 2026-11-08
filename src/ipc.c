@@ -46,6 +46,44 @@ static bool ipc_send(oxwc_ipc_client *client, const char *line) {
 	return true;
 }
 
+static void ipc_send_bar(oxwc_ipc_client *client) {
+	oxwc_bar_config *bar = &client->server->config.bar;
+	char line[2048];
+	snprintf(line, sizeof(line), "bar\tfont\t%s", bar->font ? bar->font : "");
+	ipc_send(client, line);
+	snprintf(line, sizeof(line), "bar\tposition\t%s", bar->position_bottom ? "bottom" : "top");
+	ipc_send(client, line);
+	snprintf(line, sizeof(line), "bar\theight\t%d", bar->height);
+	ipc_send(client, line);
+	snprintf(line, sizeof(line), "bar\thide_vacant\t%d", bar->hide_vacant_tags ? 1 : 0);
+	ipc_send(client, line);
+
+	const struct { const char *name; oxwc_bar_scheme *scheme; } schemes[] = {
+		{"normal", &bar->scheme_normal},
+		{"selected", &bar->scheme_selected},
+		{"occupied", &bar->scheme_occupied},
+		{"urgent", &bar->scheme_urgent},
+	};
+	for (size_t i = 0; i < sizeof(schemes)/sizeof(schemes[0]); i++) {
+		oxwc_bar_scheme *s = schemes[i].scheme;
+		snprintf(line, sizeof(line), "bar\tscheme\t%s\t%s\t%s\t%s", schemes[i].name,
+		         s->fg ? s->fg : "", s->bg ? s->bg : "", s->underline ? s->underline : "");
+		ipc_send(client, line);
+	}
+
+	for (int i = 0; i < bar->block_count; i++) {
+		oxwc_bar_block *b = &bar->blocks[i];
+		snprintf(line, sizeof(line), "bar\tblock\t%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%s",
+		         b->type ? b->type : "", b->format ? b->format : "", b->arg ? b->arg : "",
+		         b->interval, b->color ? b->color : "", b->underline ? 1 : 0,
+		         b->charging ? b->charging : "", b->discharging ? b->discharging : "",
+		         b->full ? b->full : "", b->battery_name ? b->battery_name : "",
+		         b->click ? b->click : "");
+		ipc_send(client, line);
+	}
+	ipc_send(client, "end");
+}
+
 /**
  * returns true to keep the connection open
  */
@@ -87,6 +125,7 @@ static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
 	}
 
 	if (strcmp(cmd, "bar") == 0) {
+		ipc_send_bar(client);
 		return client->subscribed;
 	}
 
