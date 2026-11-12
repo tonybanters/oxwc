@@ -46,6 +46,42 @@ static bool ipc_send(oxwc_ipc_client *client, const char *line) {
 	return true;
 }
 
+static void ipc_send_keybinds(oxwc_ipc_client *client) {
+	oxwc_server *server = client->server;
+	for (int i = 0; i < server->config.keybind_count; i++) {
+		oxwc_keybind *kb = &server->config.keybinds[i];
+		char keys[256] = "";
+		for (int k = 0; k < kb->key_count; k++) {
+			char name[64];
+			xkb_keysym_get_name(kb->keys[k].key, name, sizeof(name));
+			char part[128];
+			snprintf(part, sizeof(part), "%s%s%s%s%s%s",
+			         k > 0 ? " " : "",
+			         (kb->keys[k].mods & OWL_MOD_SUPER) ? "super+" : "",
+			         (kb->keys[k].mods & OWL_MOD_ALT) ? "alt+" : "",
+			         (kb->keys[k].mods & OWL_MOD_CTRL) ? "ctrl+" : "",
+			         (kb->keys[k].mods & OWL_MOD_SHIFT) ? "shift+" : "",
+			         name);
+			strncat(keys, part, sizeof(keys) - strlen(keys) - 1);
+		}
+
+		char arg[256] = "";
+		if (kb->action == ACTION_SPAWN && kb->arg.cmd) {
+			snprintf(arg, sizeof(arg), "%s", kb->arg.cmd);
+		} else if (kb->action == ACTION_SET_LAYOUT) {
+			snprintf(arg, sizeof(arg), "%s", config_layout_name((oxwc_layout)kb->arg.i));
+		} else if (kb->arg.i != 0) {
+			snprintf(arg, sizeof(arg), "%d", kb->arg.i);
+		}
+
+		char line[768];
+		snprintf(line, sizeof(line), "bind\t%s\t%s\t%s\t%s", keys,
+		         config_action_name(kb->action), arg, kb->description ? kb->description : "");
+		ipc_send(client, line);
+	}
+	ipc_send(client, "end");
+}
+
 static void ipc_send_bar(oxwc_ipc_client *client) {
 	oxwc_bar_config *bar = &client->server->config.bar;
 	char line[2048];
@@ -121,6 +157,7 @@ static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
 	}
 
 	if (strcmp(cmd, "keybinds") == 0) {
+		ipc_send_keybinds(client);
 		return client->subscribed;
 	}
 
