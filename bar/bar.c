@@ -23,6 +23,7 @@
 #define BTN_LEFT 0x110
 #define BAR_PAD 6
 #define TAG_PAD 7
+#define UNDERLINE_H 3
 #define IPC_RETRY_MS 3000
 #define MAX_TAG_SLOTS 16
 
