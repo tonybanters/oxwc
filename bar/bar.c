@@ -824,6 +824,7 @@ static void fetch_keybinds(bar *bar) {
 		line[strcspn(line, "\n")] = '\0';
 		if (strcmp(line, "end") == 0) break;
 		if (strncmp(line, "bind\t", 5) != 0) continue;
+		if (bar->keybind_count >= BAR_MAX_KEYBINDS) break;
 
 		bar_keybind *kb = &bar->keybinds[bar->keybind_count];
 		memset(kb, 0, sizeof(*kb));
