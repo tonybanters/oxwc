@@ -108,12 +108,25 @@ struct bar {
 	char ipc_buf[2048];
 	size_t ipc_buf_len;
 	struct timespec ipc_retry_at;
+
+	bar_keybind keybinds[BAR_MAX_KEYBINDS];
+	int keybind_count;
+	bool overlay_visible;
+	bar_output *overlay_output;
 	struct wl_surface *overlay_surface;
+	struct zwlr_layer_surface_v1 *overlay_layer;
+	struct wl_buffer *overlay_buffer;
+	void *overlay_data;
+	size_t overlay_size;
+	int overlay_width;
+	int overlay_height;
 };
 
 static void draw_output(bar_output *output);
 static void output_create_bar(bar_output *output);
 static void output_destroy_bar(bar_output *output);
+static void overlay_destroy(bar *bar);
+static void overlay_toggle(bar *bar);
 static void reload_config(bar *bar);
 
 /**
@@ -378,6 +391,7 @@ static void output_destroy_bar(bar_output *output) {
 }
 
 static void output_destroy(bar_output *output) {
+	if (output->bar->overlay_output == output) overlay_destroy(output->bar);
 	output_destroy_bar(output);
 	if (output->wl_output) wl_output_destroy(output->wl_output);
 	wl_list_remove(&output->link);
@@ -755,6 +769,8 @@ static void ipc_handle_event(bar *bar, char *line) {
 	} else if (strcmp(line, "bar toggle") == 0) {
 		bar->visible = !bar->visible;
 		recreate_bars(bar);
+	} else if (strcmp(line, "keybinds toggle") == 0) {
+		overlay_toggle(bar);
 	} else if (strcmp(line, "config reloaded") == 0) {
 		reload_config(bar);
 	}
@@ -784,6 +800,236 @@ static void ipc_read(bar *bar) {
 	memmove(bar->ipc_buf, start, remaining);
 	bar->ipc_buf_len = remaining;
 	if (bar->ipc_buf_len >= sizeof(bar->ipc_buf) - 1) bar->ipc_buf_len = 0;
+}
+
+/**
+ * reads "bind\tkeys\taction\targ\tdesc" lines over a fresh connection until "end"
+ */
+static void fetch_keybinds(bar *bar) {
+	bar->keybind_count = 0;
+	int fd = bar_ipc_connect();
+	if (fd < 0) return;
+	if (write(fd, "keybinds\n", 9) < 0) {
+		close(fd);
+		return;
+	}
+
+	FILE *f = fdopen(fd, "r");
+	if (!f) {
+		close(fd);
+		return;
+	}
+	char line[1024];
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\n")] = '\0';
+		if (strcmp(line, "end") == 0) break;
+		if (strncmp(line, "bind\t", 5) != 0) continue;
+
+		bar_keybind *kb = &bar->keybinds[bar->keybind_count];
+		memset(kb, 0, sizeof(*kb));
+		char *rest = line + 5;
+		char *keys = strsep(&rest, "\t");
+		char *action = rest ? strsep(&rest, "\t") : NULL;
+		char *arg = rest ? strsep(&rest, "\t") : NULL;
+		char *desc = rest ? rest : NULL;
+		snprintf(kb->keys, sizeof(kb->keys), "%s", keys ? keys : "");
+		snprintf(kb->action, sizeof(kb->action), "%s", action ? action : "");
+		snprintf(kb->arg, sizeof(kb->arg), "%s", arg ? arg : "");
+		snprintf(kb->desc, sizeof(kb->desc), "%s", desc ? desc : "");
+		bar->keybind_count++;
+	}
+	fclose(f);
+}
+
+static void keybind_label(bar_keybind *kb, char *out, size_t len) {
+	if (kb->desc[0]) {
+		snprintf(out, len, "%s", kb->desc);
+	} else if (kb->arg[0]) {
+		snprintf(out, len, "%s %s", kb->action, kb->arg);
+	} else {
+		snprintf(out, len, "%s", kb->action);
+	}
+}
+
+static void overlay_draw(bar *bar) {
+	bar_config *cfg = &bar->config;
+	if (!bar->overlay_surface || bar->overlay_width <= 0 || bar->overlay_height <= 0) return;
+
+	if (bar->overlay_buffer) {
+		wl_buffer_destroy(bar->overlay_buffer);
+		bar->overlay_buffer = NULL;
+	}
+	if (bar->overlay_data) {
+		munmap(bar->overlay_data, bar->overlay_size);
+		bar->overlay_data = NULL;
+	}
+	bar->overlay_buffer = create_shm_buffer(bar, bar->overlay_width, bar->overlay_height,
+	                                        &bar->overlay_data, &bar->overlay_size);
+	if (!bar->overlay_buffer) return;
+
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(bar->overlay_data, CAIRO_FORMAT_ARGB32,
+		bar->overlay_width, bar->overlay_height, bar->overlay_width * 4);
+	cairo_t *cr = cairo_create(cs);
+	PangoLayout *layout = pango_cairo_create_layout(cr);
+	pango_layout_set_font_description(layout, bar->font);
+
+	cairo_set_source_rgba(cr, cfg->scheme_normal.bg[0], cfg->scheme_normal.bg[1], cfg->scheme_normal.bg[2], 0.95);
+	cairo_paint(cr);
+	cairo_set_source_rgb(cr, cfg->scheme_selected.bg[0], cfg->scheme_selected.bg[1], cfg->scheme_selected.bg[2]);
+	cairo_set_line_width(cr, 2);
+	cairo_rectangle(cr, 1, 1, bar->overlay_width - 2, bar->overlay_height - 2);
+	cairo_stroke(cr);
+
+	int line_h = cfg->height > 0 ? cfg->height - 6 : 24;
+	int rows_per_col = (bar->overlay_height - 2 * BAR_PAD) / line_h;
+	if (rows_per_col < 1) rows_per_col = 1;
+
+	int key_w = 0;
+	for (int i = 0; i < bar->keybind_count; i++) {
+		int w, h;
+		text_size(layout, bar->keybinds[i].keys, &w, &h);
+		if (w > key_w) key_w = w;
+	}
+	int col_w = bar->overlay_width;
+	int cols = (bar->keybind_count + rows_per_col - 1) / rows_per_col;
+	if (cols > 1) col_w = bar->overlay_width / cols;
+
+	for (int i = 0; i < bar->keybind_count; i++) {
+		int col = i / rows_per_col;
+		int row = i % rows_per_col;
+		int x = BAR_PAD + col * col_w;
+		int y = BAR_PAD + row * line_h;
+		char label[256];
+		keybind_label(&bar->keybinds[i], label, sizeof(label));
+
+		pango_layout_set_width(layout, -1);
+		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+		pango_layout_set_text(layout, bar->keybinds[i].keys, -1);
+		cairo_set_source_rgb(cr, cfg->scheme_selected.bg[0], cfg->scheme_selected.bg[1], cfg->scheme_selected.bg[2]);
+		cairo_move_to(cr, x, y);
+		pango_cairo_show_layout(cr, layout);
+
+		int max_w = col_w - key_w - 3 * BAR_PAD;
+		pango_layout_set_width(layout, max_w > 0 ? max_w * PANGO_SCALE : -1);
+		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+		pango_layout_set_text(layout, label, -1);
+		cairo_set_source_rgb(cr, cfg->scheme_normal.fg[0], cfg->scheme_normal.fg[1], cfg->scheme_normal.fg[2]);
+		cairo_move_to(cr, x + key_w + BAR_PAD, y);
+		pango_cairo_show_layout(cr, layout);
+	}
+
+	g_object_unref(layout);
+	cairo_destroy(cr);
+	cairo_surface_flush(cs);
+	cairo_surface_destroy(cs);
+
+	wl_surface_attach(bar->overlay_surface, bar->overlay_buffer, 0, 0);
+	wl_surface_damage_buffer(bar->overlay_surface, 0, 0, bar->overlay_width, bar->overlay_height);
+	wl_surface_commit(bar->overlay_surface);
+}
+
+static void overlay_configure(
+        void *data,
+        struct zwlr_layer_surface_v1 *layer_surface,
+        uint32_t serial,
+        uint32_t width,
+        uint32_t height
+    ) {
+	bar *bar = data;
+	zwlr_layer_surface_v1_ack_configure(layer_surface, serial);
+	if (width > 0) bar->overlay_width = width;
+	if (height > 0) bar->overlay_height = height;
+	overlay_draw(bar);
+}
+
+static void overlay_closed(void *data, struct zwlr_layer_surface_v1 *layer_surface) {
+	overlay_destroy(data);
+}
+
+static const struct zwlr_layer_surface_v1_listener overlay_listener = {
+	.configure = overlay_configure,
+	.closed = overlay_closed,
+};
+
+static void overlay_destroy(bar *bar) {
+	if (bar->overlay_layer) zwlr_layer_surface_v1_destroy(bar->overlay_layer);
+	if (bar->overlay_surface) wl_surface_destroy(bar->overlay_surface);
+	if (bar->overlay_buffer) wl_buffer_destroy(bar->overlay_buffer);
+	if (bar->overlay_data) munmap(bar->overlay_data, bar->overlay_size);
+	bar->overlay_layer = NULL;
+	bar->overlay_surface = NULL;
+	bar->overlay_buffer = NULL;
+	bar->overlay_data = NULL;
+	bar->overlay_output = NULL;
+	bar->overlay_visible = false;
+	bar->pointer_on_overlay = false;
+}
+
+static void overlay_measure(bar *bar, int *width, int *height) {
+	cairo_surface_t *cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+	cairo_t *cr = cairo_create(cs);
+	PangoLayout *layout = pango_cairo_create_layout(cr);
+	pango_layout_set_font_description(layout, bar->font);
+
+	int key_w = 0, label_w = 0;
+	for (int i = 0; i < bar->keybind_count; i++) {
+		int w, h;
+		text_size(layout, bar->keybinds[i].keys, &w, &h);
+		if (w > key_w) key_w = w;
+		char label[256];
+		keybind_label(&bar->keybinds[i], label, sizeof(label));
+		text_size(layout, label, &w, &h);
+		if (w > label_w) label_w = w;
+	}
+	if (label_w > 360) label_w = 360;
+
+	g_object_unref(layout);
+	cairo_destroy(cr);
+	cairo_surface_destroy(cs);
+
+	int line_h = bar->config.height > 0 ? bar->config.height - 6 : 24;
+	int rows = bar->keybind_count;
+	int cols = 1;
+	while (rows > 28 && cols < 4) {
+		cols++;
+		rows = (bar->keybind_count + cols - 1) / cols;
+	}
+	*width = cols * (key_w + label_w + 3 * BAR_PAD) + BAR_PAD;
+	*height = rows * line_h + 2 * BAR_PAD;
+	if (*width < 200) *width = 200;
+	if (*height < 60) *height = 60;
+}
+
+static void overlay_toggle(bar *bar) {
+	if (bar->overlay_visible) {
+		overlay_destroy(bar);
+		return;
+	}
+	if (!bar->compositor || !bar->layer_shell) return;
+
+	fetch_keybinds(bar);
+
+	bar_output *target = bar->pointer_output;
+	if (!target && !wl_list_empty(&bar->outputs)) {
+		target = wl_container_of(bar->outputs.next, target, link);
+	}
+	if (!target) return;
+
+	int w, h;
+	overlay_measure(bar, &w, &h);
+
+	bar->overlay_output = target;
+	bar->overlay_surface = wl_compositor_create_surface(bar->compositor);
+	bar->overlay_layer = zwlr_layer_shell_v1_get_layer_surface(bar->layer_shell,
+		bar->overlay_surface, target->wl_output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "oxwc-bar-keybinds");
+	zwlr_layer_surface_v1_add_listener(bar->overlay_layer, &overlay_listener, bar);
+	zwlr_layer_surface_v1_set_size(bar->overlay_layer, w, h);
+	zwlr_layer_surface_v1_set_anchor(bar->overlay_layer, 0);
+	zwlr_layer_surface_v1_set_exclusive_zone(bar->overlay_layer, -1);
+	bar->overlay_width = w;
+	bar->overlay_height = h;
+	bar->overlay_visible = true;
+	wl_surface_commit(bar->overlay_surface);
 }
 
 static void pointer_handle_enter(
@@ -841,6 +1087,11 @@ static void pointer_handle_button(
 	bar *bar = data;
 
 	if (state != WL_POINTER_BUTTON_STATE_PRESSED) return;
+
+	if (bar->pointer_on_overlay) {
+		overlay_destroy(bar);
+		return;
+	}
 
 	bar_output *output = bar->pointer_output;
 	if (!output || button != BTN_LEFT) return;
@@ -1066,6 +1317,8 @@ int main(int argc, char **argv) {
 			redraw_all(&bar);
 		}
 	}
+
+	overlay_destroy(&bar);
 	ipc_disconnect(&bar);
 	wl_display_disconnect(bar.display);
 	return 0;

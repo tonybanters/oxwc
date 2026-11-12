@@ -8,6 +8,7 @@
 #include <wayland-client.h>
 
 #define BAR_MAX_BLOCKS 16
+#define BAR_MAX_KEYBINDS 256
 
 typedef struct {
 	float fg[3];
@@ -54,6 +55,13 @@ typedef struct {
 	bar_block blocks[BAR_MAX_BLOCKS];
 	int block_count;
 } bar_config;
+
+typedef struct {
+	char keys[128];
+	char action[64];
+	char arg[128];
+	char desc[128];
+} bar_keybind;
 
 void bar_config_defaults(bar_config *config);
 void bar_config_free(bar_config *config);

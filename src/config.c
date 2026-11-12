@@ -395,6 +395,7 @@ static int l_quit(lua_State *L) { return action_simple(L, "quit"); }
 static int l_reload(lua_State *L) { return action_simple(L, "reload-config"); }
 static int l_toggle_bar(lua_State *L) { return action_simple(L, "toggle-bar"); }
 static int l_toggle_gaps(lua_State *L) { return action_simple(L, "toggle-gaps"); }
+static int l_show_keybinds(lua_State *L) { return action_simple(L, "show-keybinds"); }
 static int l_set_master_factor(lua_State *L) { return action_int(L, "adjust-master-factor", 5); }
 static int l_inc_num_master(lua_State *L) { return action_int(L, "inc-num-master", 1); }
 
@@ -922,6 +923,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"restart", l_reload},
 	{"toggle_bar", l_toggle_bar},
 	{"toggle_gaps", l_toggle_gaps},
+	{"show_keybinds", l_show_keybinds},
 	{"set_master_factor", l_set_master_factor},
 	{"inc_num_master", l_inc_num_master},
 	{"set_terminal", l_set_terminal},
