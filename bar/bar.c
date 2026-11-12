@@ -21,9 +21,9 @@
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 
 #define BTN_LEFT 0x110
-#define BAR_PAD 6
+#define BAR_PAD 8
 #define TAG_PAD 7
-#define UNDERLINE_H 3
+#define UNDERLINE_H 2
 #define IPC_RETRY_MS 3000
 #define MAX_TAG_SLOTS 16
 
