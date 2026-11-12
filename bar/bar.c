@@ -763,6 +763,7 @@ static void ipc_read(bar *bar) {
 	char chunk[512];
 	ssize_t n = read(bar->ipc_fd, chunk, sizeof(chunk));
 	if (n <= 0) {
+		if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
 		ipc_disconnect(bar);
 		return;
 	}
