@@ -1008,6 +1008,7 @@ static void overlay_toggle(bar *bar) {
 	if (!bar->compositor || !bar->layer_shell) return;
 
 	fetch_keybinds(bar);
+	if (bar->keybind_count == 0) return;
 
 	bar_output *target = bar->pointer_output;
 	if (!target && !wl_list_empty(&bar->outputs)) {
