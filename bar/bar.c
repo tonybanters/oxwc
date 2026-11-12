@@ -23,7 +23,7 @@
 #define BTN_LEFT 0x110
 #define BAR_PAD 6
 #define TAG_PAD 7
-#define IPC_RETRY_MS 1000
+#define IPC_RETRY_MS 3000
 #define MAX_TAG_SLOTS 16
 
 typedef struct bar bar;
