@@ -23,6 +23,7 @@
 #define BTN_LEFT 0x110
 #define BAR_PAD 6
 #define TAG_PAD 7
+#define IPC_RETRY_MS 1000
 #define MAX_TAG_SLOTS 16
 
 typedef struct bar bar;
@@ -52,6 +53,7 @@ typedef struct bar_output {
 	int layout_width;
 	char name[64];
 	bool has_state;
+	bool focused;
 	uint32_t tagset;
 	uint32_t occupied;
 	char symbol[64];
@@ -102,12 +104,16 @@ struct bar {
 	char layout_symbol[64];
 
 	int ipc_fd;
+	char ipc_buf[2048];
+	size_t ipc_buf_len;
+	struct timespec ipc_retry_at;
 	struct wl_surface *overlay_surface;
 };
 
 static void draw_output(bar_output *output);
 static void output_create_bar(bar_output *output);
 static void output_destroy_bar(bar_output *output);
+static void reload_config(bar *bar);
 
 /**
  * turns "family:style=Bold:size=10" into a pango font, plain pango descriptions work too
@@ -375,6 +381,14 @@ static void output_destroy(bar_output *output) {
 	if (output->wl_output) wl_output_destroy(output->wl_output);
 	wl_list_remove(&output->link);
 	free(output);
+}
+
+static void recreate_bars(bar *bar) {
+	bar_output *output;
+	wl_list_for_each(output, &bar->outputs, link) {
+		output_destroy_bar(output);
+		output_create_bar(output);
+	}
 }
 
 static void workspace_handle_id(
@@ -654,6 +668,122 @@ static void ipc_send_oneshot(const char *line) {
 	close(fd);
 }
 
+static void ipc_subscribe(bar *bar) {
+	if (bar->ipc_fd >= 0) return;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec < bar->ipc_retry_at.tv_sec ||
+	    (now.tv_sec == bar->ipc_retry_at.tv_sec && now.tv_nsec < bar->ipc_retry_at.tv_nsec)) {
+		return;
+	}
+	bar->ipc_retry_at = now;
+	bar->ipc_retry_at.tv_sec += IPC_RETRY_MS / 1000;
+
+	int fd = bar_ipc_connect();
+	if (fd < 0) return;
+	if (write(fd, "subscribe\n", 10) < 0) {
+		close(fd);
+		return;
+	}
+	fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+	bar->ipc_fd = fd;
+	bar->ipc_buf_len = 0;
+	if (!bar->config_synced) {
+		bar->config_synced = true;
+		reload_config(bar);
+	}
+}
+
+static void ipc_disconnect(bar *bar) {
+	if (bar->ipc_fd >= 0) close(bar->ipc_fd);
+	bar->ipc_fd = -1;
+	bar->ipc_buf_len = 0;
+}
+
+static void reload_config(bar *bar) {
+	bar_config_free(&bar->config);
+	bar_config_defaults(&bar->config);
+	bar_config_fetch(&bar->config);
+	if (bar->font) pango_font_description_free(bar->font);
+	bar->font = font_from_fontconfig(bar->config.font);
+	bar_blocks_update(&bar->config, time(NULL), true);
+	recreate_bars(bar);
+	bar->need_redraw = true;
+}
+
+/**
+ * "output\tname\ttagset\toccupied\tfocused\tsymbol\ttitle", one per monitor, so
+ * every bar shows its own monitor and not just the focused one
+ */
+static void ipc_handle_output(bar *bar, char *line) {
+	char *fields[7] = {0};
+	int n = 0;
+	char *rest = line;
+	while (n < 6 && rest) {
+		fields[n++] = strsep(&rest, "\t");
+	}
+	fields[n++] = rest ? rest : "";
+	if (n < 7) return;
+
+	bar_output *output;
+	wl_list_for_each(output, &bar->outputs, link) {
+		if (strcmp(output->name, fields[1]) != 0) continue;
+		output->has_state = true;
+		output->tagset = (uint32_t)strtoul(fields[2], NULL, 10);
+		output->occupied = (uint32_t)strtoul(fields[3], NULL, 10);
+		output->focused = atoi(fields[4]) != 0;
+		snprintf(output->symbol, sizeof(output->symbol), "%s", fields[5]);
+		snprintf(output->title, sizeof(output->title), "%s", fields[6]);
+		bar->need_redraw = true;
+	}
+}
+
+static void ipc_handle_event(bar *bar, char *line) {
+	if (strncmp(line, "output\t", 7) == 0) {
+		ipc_handle_output(bar, line);
+	} else if (strncmp(line, "layout ", 7) == 0) {
+		char *name = line + 7;
+		char *symbol = strchr(name, ' ');
+		if (symbol) {
+			symbol++;
+			snprintf(bar->layout_symbol, sizeof(bar->layout_symbol), "%s", symbol);
+		} else {
+			snprintf(bar->layout_symbol, sizeof(bar->layout_symbol), "[%c]", name[0] ? name[0] : '?');
+		}
+		bar->need_redraw = true;
+	} else if (strcmp(line, "bar toggle") == 0) {
+		bar->visible = !bar->visible;
+		recreate_bars(bar);
+	} else if (strcmp(line, "config reloaded") == 0) {
+		reload_config(bar);
+	}
+}
+
+static void ipc_read(bar *bar) {
+	char chunk[512];
+	ssize_t n = read(bar->ipc_fd, chunk, sizeof(chunk));
+	if (n <= 0) {
+		ipc_disconnect(bar);
+		return;
+	}
+	if (bar->ipc_buf_len + (size_t)n >= sizeof(bar->ipc_buf)) bar->ipc_buf_len = 0;
+	memcpy(bar->ipc_buf + bar->ipc_buf_len, chunk, (size_t)n);
+	bar->ipc_buf_len += (size_t)n;
+	bar->ipc_buf[bar->ipc_buf_len] = '\0';
+
+	char *start = bar->ipc_buf;
+	char *nl;
+	while ((nl = strchr(start, '\n'))) {
+		*nl = '\0';
+		ipc_handle_event(bar, start);
+		start = nl + 1;
+	}
+	size_t remaining = bar->ipc_buf_len - (size_t)(start - bar->ipc_buf);
+	memmove(bar->ipc_buf, start, remaining);
+	bar->ipc_buf_len = remaining;
+	if (bar->ipc_buf_len >= sizeof(bar->ipc_buf) - 1) bar->ipc_buf_len = 0;
+}
+
 static void pointer_handle_enter(
         void *data,
         struct wl_pointer *pointer,
@@ -883,6 +1013,7 @@ int main(int argc, char **argv) {
 		output_create_bar(output);
 	}
 	wl_display_roundtrip(bar.display);
+	ipc_subscribe(&bar);
 
 	while (bar.running) {
 		while (wl_display_prepare_read(bar.display) != 0) {
@@ -899,6 +1030,7 @@ int main(int argc, char **argv) {
 		};
 		int nfds = bar.ipc_fd >= 0 ? 2 : 1;
 		int timeout = bar_blocks_ms_until_due(&bar.config, time(NULL));
+		if (bar.ipc_fd < 0 && timeout > IPC_RETRY_MS) timeout = IPC_RETRY_MS;
 
 		int ready = poll(fds, nfds, timeout);
 		if (ready < 0 && errno != EINTR) {
@@ -913,6 +1045,12 @@ int main(int argc, char **argv) {
 			wl_display_cancel_read(bar.display);
 		}
 
+		if (nfds == 2 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+			if (fds[1].revents & POLLIN) ipc_read(&bar);
+			else ipc_disconnect(&bar);
+		}
+		if (bar.ipc_fd < 0) ipc_subscribe(&bar);
+
 		time_t now = time(NULL);
 		for (int i = 0; i < bar.config.block_count; i++) {
 			if (bar.config.blocks[i].next_update <= now) {
@@ -926,6 +1064,7 @@ int main(int argc, char **argv) {
 			redraw_all(&bar);
 		}
 	}
+	ipc_disconnect(&bar);
 	wl_display_disconnect(bar.display);
 	return 0;
 }
