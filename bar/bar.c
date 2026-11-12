@@ -129,6 +129,21 @@ static void overlay_destroy(bar *bar);
 static void overlay_toggle(bar *bar);
 static void reload_config(bar *bar);
 
+static void spawn(const char *cmd) {
+	if (!cmd) return;
+	pid_t pid = fork();
+	if (pid == 0) {
+		setsid();
+		signal(SIGPIPE, SIG_DFL);
+		execl("/bin/sh", "/bin/sh", "-c", cmd, (char *)NULL);
+		_exit(1);
+	}
+}
+
+static void reap_children(int sig) {
+	while (waitpid(-1, NULL, WNOHANG) > 0) {}
+}
+
 /**
  * turns "family:style=Bold:size=10" into a pango font, plain pango descriptions work too
  */
@@ -1115,6 +1130,10 @@ static void pointer_handle_button(
 
 	for (int i = 0; i < bar->config.block_count; i++) {
 		bar_block *b = &bar->config.blocks[i];
+		if (b->width > 0 && x >= b->x && x < b->x + b->width) {
+			spawn(b->click);
+			return;
+		}
 	}
 }
 
@@ -1242,6 +1261,8 @@ int main(int argc, char **argv) {
 	wl_list_init(&bar.outputs);
 	wl_list_init(&bar.workspaces);
 	wl_list_init(&bar.toplevels);
+
+	signal(SIGCHLD, reap_children);
 
 	bar_config_defaults(&bar.config);
 	bar.config_synced = bar_config_fetch(&bar.config);
