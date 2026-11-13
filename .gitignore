@@ -3,6 +3,7 @@ notes/
 .cache/
 result
 /build/
+/build-*/
 
 testing-folder/
 /config.lua
