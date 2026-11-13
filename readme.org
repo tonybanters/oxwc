@@ -25,6 +25,8 @@ cairo
 pango. 
 #+end_src
 
+a C23 compiler with =#embed= is required (GCC 15 or Clang 19).
+
 * Building
 The build is a meson.build driven by [[https://muon.build][muon]] and [[https://github.com/michaelforney/samurai][samurai]], no python anywhere in the build process.
 #+begin_src sh
@@ -33,6 +35,12 @@ cd oxwc
 muon setup -Dmuon.pkgconfig=exec build
 samu -C build
 ./build/oxwc
+#+end_src
+
+meson and ninja read the same file if that is what your distro ships:
+#+begin_src sh
+meson setup build
+ninja -C build
 #+end_src
 
 * Configuration
