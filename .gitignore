@@ -1,6 +1,7 @@
 compile_commands.json
 notes/
 .cache/
+result
 /build/
 
 testing-folder/
