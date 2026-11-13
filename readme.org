@@ -1,12 +1,40 @@
-* owl
+#+AUTHOR: Tony
+#+STARTUP: overview
 
-Open Wayland Library. A small library for writing wayland compositors without wlroots.
-
-* Building
-#+begin_src sh
-muon setup -Dmuon.pkgconfig=exec build
-samu -C build
-#+end_src
 * oxwc
 
-Tiny compositor in =src/= that I use to test owl. Run =./build/oxwc= from a tty.
+minimal, but functional wayland compositor written in C and configured in lua. it is oxwm for Wayland: the =config.lua= API is the same, so an oxwm config carries over with a find and replace. no wlroots, just a simple open wayland library implementation.
+
+Uses owl (open wayland library) instead of wlroots. owl and oxwc are being concurrently developed. owl's vision can be more understood by reading owl's source code and readme.
+
+lua 5.4 is vendored in =lib/lua=, so the only dependencies are the ones every compositor needs:
+
+#+begin_src 
+libwayland 
+xkbcommon
+libdrm
+gbm
+EGL
+GLES2
+libinput
+libudev
+libseat
+xcb
+Xcursor
+cairo
+pango. 
+#+end_src
+
+* Building
+The build is a meson.build driven by [[https://muon.build][muon]] and [[https://github.com/michaelforney/samurai][samurai]], no python anywhere in the build process.
+#+begin_src sh
+git clone https://github.com/tonybanters/oxwc
+cd oxwc
+muon setup -Dmuon.pkgconfig=exec build
+samu -C build
+./build/oxwc
+#+end_src
+
+* Configuration
+on first start oxwc writes =~/.config/oxwc/config.lua= and =~/.config/oxwc/lib/oxwc.lua= (type definitions for the lua language server). saving the config reloads it. TODO: documentation on lua api 
+
