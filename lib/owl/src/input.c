@@ -431,6 +431,16 @@ static void handle_pointer_motion(owl_display *display, struct libinput_event_po
     pointer_moved(display);
 }
 
+/**
+ * acts like a motion event landing on x,y: clamps, refocuses, sends motion, redraws
+ */
+void owl_display_warp_pointer(owl_display *display, int x, int y) {
+    if (!display) return;
+    display->pointer_x = x;
+    display->pointer_y = y;
+    pointer_moved(display);
+}
+
 static void pointer_button(
         owl_display *display,
         uint32_t button,

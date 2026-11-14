@@ -248,6 +248,7 @@ void owl_display_run(owl_display *display);
 void owl_display_terminate(owl_display *display);
 const char *owl_display_get_socket(owl_display *display);
 void owl_display_get_pointer(owl_display *display, int *x, int *y);
+void owl_display_warp_pointer(owl_display *display, int x, int y);
 owl_window **owl_display_get_windows(owl_display *display, int *count);
 owl_output **owl_display_get_outputs(owl_display *display, int *count);
 owl_output *owl_output_at(owl_display *display, int x, int y);
