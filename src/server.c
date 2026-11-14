@@ -109,6 +109,7 @@ static void init_output_tags(oxwc_server *server, oxwc_output_state *state) {
 	}
 	if (!state->tagset) {
 		state->tagset = 1;
+		state->prev_tagset = 1;
 	}
 }
 
@@ -635,6 +636,7 @@ static void set_output_tagset(oxwc_server *server, oxwc_output_state *state, uns
 	if (!state) return;
 	tagset &= all_tags_mask(server);
 	if (!tagset || tagset == state->tagset) return;
+	state->prev_tagset = state->tagset;
 	state->tagset = tagset;
 	update_workspace_states(server);
 	arrange(server);
@@ -651,6 +653,12 @@ static void view_tag(oxwc_server *server, int tag_idx) {
 	oxwc_output_state *state = get_active_state(server);
 	if (!state) return;
 	unsigned int tag = 1u << tag_idx;
+	if (tag == state->tagset) {
+		if (server->config.tag_back_and_forth && state->prev_tagset) {
+			set_tagset(server, state->prev_tagset);
+		}
+		return;
+	}
 	set_tagset(server, tag);
 }
 
@@ -1564,6 +1572,7 @@ static void sync_workspaces(oxwc_server *server) {
 	for (int i = 0; i < server->output_count; i++) {
 		oxwc_output_state *state = &server->output_states[i];
 		if (!(state->tagset & mask)) state->tagset = 1;
+		state->prev_tagset &= mask;
 	}
 
 	update_workspace_states(server);

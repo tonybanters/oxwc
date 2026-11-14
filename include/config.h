@@ -179,6 +179,7 @@ typedef struct {
 
 	char *tag_names[OXWC_MAX_TAGS];
 	int tag_count;
+	bool tag_back_and_forth;
 	bool warp_cursor;
 	bool warp_cursor_on_send;
 

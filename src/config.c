@@ -519,6 +519,11 @@ static int l_set_floating_position(lua_State *L) {
 	return luaL_error(L, "unknown floating position '%s'", name);
 }
 
+static int l_set_tag_back_and_forth(lua_State *L) {
+	cfg(L)->tag_back_and_forth = lua_toboolean(L, 1);
+	return 0;
+}
+
 static int l_set_repeat_rate(lua_State *L) {
 	oxwc_config *config = cfg(L);
 	config->repeat_rate = (int)luaL_checkinteger(L, 1);
@@ -935,6 +940,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_tag_layout", l_set_tag_layout},
 	{"set_layout_symbol", l_set_layout_symbol},
 	{"set_floating_position", l_set_floating_position},
+	{"set_tag_back_and_forth", l_set_tag_back_and_forth},
 	{"set_repeat_rate", l_set_repeat_rate},
 	{"set_cursor_theme", l_set_cursor_theme},
 	{"autostart", l_autostart},
