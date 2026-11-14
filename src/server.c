@@ -1185,6 +1185,7 @@ static bool on_pointer_motion(owl_display *display, owl_input *input, void *data
 	bool entered_empty_output = !toplevel && out && out != server->active_output;
 	if (toplevel == server->hovered && !entered_empty_output) return false;
 	server->hovered = toplevel;
+	if (server->warping || !server->config.focus_follows_mouse) return false;
 
 	if (!toplevel) {
 		if (entered_empty_output) {

@@ -205,6 +205,7 @@ static void config_set_defaults(oxwc_config *config) {
 	config->natural_scroll = false;
 	config->warp_cursor = true;
 	config->warp_cursor_on_send = true;
+	config->focus_follows_mouse = true;
 
 	oxwc_bar_config *bar = &config->bar;
 	bar->font = strdup("monospace:style=Bold:size=10");
@@ -531,6 +532,11 @@ static int l_set_warp_cursor(lua_State *L) {
 
 static int l_set_warp_cursor_on_send(lua_State *L) {
 	cfg(L)->warp_cursor_on_send = lua_toboolean(L, 1);
+	return 0;
+}
+
+static int l_set_focus_follows_mouse(lua_State *L) {
+	cfg(L)->focus_follows_mouse = lua_toboolean(L, 1);
 	return 0;
 }
 
@@ -953,6 +959,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_tag_back_and_forth", l_set_tag_back_and_forth},
 	{"set_warp_cursor", l_set_warp_cursor},
 	{"set_warp_cursor_on_send", l_set_warp_cursor_on_send},
+	{"set_focus_follows_mouse", l_set_focus_follows_mouse},
 	{"set_repeat_rate", l_set_repeat_rate},
 	{"set_cursor_theme", l_set_cursor_theme},
 	{"autostart", l_autostart},

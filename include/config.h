@@ -182,6 +182,7 @@ typedef struct {
 	bool tag_back_and_forth;
 	bool warp_cursor;
 	bool warp_cursor_on_send;
+	bool focus_follows_mouse;
 
 	oxwc_layout default_layout;
 	oxwc_layout tag_layouts[OXWC_MAX_TAGS];
