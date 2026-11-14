@@ -427,6 +427,8 @@ static int l_tag_toggle_view(lua_State *L) { return action_int(L, "toggle-view-t
 static int l_tag_toggle(lua_State *L) { return action_int(L, "toggle-tag", 0); }
 static int l_tag_view_next(lua_State *L) { return action_simple(L, "view-next-tag"); }
 static int l_tag_view_prev(lua_State *L) { return action_simple(L, "view-prev-tag"); }
+static int l_tag_view_next_nonempty(lua_State *L) { return action_simple(L, "view-next-nonempty"); }
+static int l_tag_view_prev_nonempty(lua_State *L) { return action_simple(L, "view-prev-nonempty"); }
 
 static int l_monitor_focus(lua_State *L) { return action_int(L, "focus-monitor", 1); }
 static int l_monitor_tag(lua_State *L) { return action_int(L, "move-to-monitor", 1); }
@@ -969,6 +971,8 @@ static const luaL_Reg tag_funcs[] = {
 	{"toggle", l_tag_toggle},
 	{"view_next", l_tag_view_next},
 	{"view_prev", l_tag_view_prev},
+	{"view_next_nonempty", l_tag_view_next_nonempty},
+	{"view_prev_nonempty", l_tag_view_prev_nonempty},
 	{NULL, NULL},
 };
 
