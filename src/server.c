@@ -1875,6 +1875,48 @@ oxwc_toplevel *toplevel_at(oxwc_server *server, int x, int y) {
 	return NULL;
 }
 
+/**
+ * warps to where the scroll animation is heading, not where the window is right now
+ */
+static void warp_to_focused(oxwc_server *server) {
+	oxwc_toplevel *t = get_focused(server);
+	owl_output *output = t ? t->output : server->active_output;
+	if (!output) return;
+
+	int cx = output->x + output->width / 2;
+	int cy = output->y + output->height / 2;
+	if (t && t->window) {
+		owl_window *w = t->window;
+		int x = w->x;
+		oxwc_output_state *state = get_output_state(server, t->output);
+		if (state && state->scroll_anim.active) {
+			x += state->scroll_offset - (int)state->scroll_anim.to;
+		}
+		cx = x + w->width / 2;
+		cy = w->y + w->height / 2;
+		if (cx < output->x) cx = output->x;
+		if (cx >= output->x + output->width) cx = output->x + output->width - 1;
+		if (cy < output->y) cy = output->y;
+		if (cy >= output->y + output->height) cy = output->y + output->height - 1;
+	}
+	server->warping = true;
+	owl_display_warp_pointer(server->display, cx, cy);
+	server->warping = false;
+}
+
+static bool action_moves_focus(oxwc_action action) {
+	switch (action) {
+	case ACTION_FOCUS_NEXT:
+	case ACTION_FOCUS_PREV:
+	case ACTION_FOCUS_MONITOR:
+	case ACTION_MOVE_NEXT:
+	case ACTION_MOVE_PREV:
+		return true;
+	default:
+		return false;
+	}
+}
+
 
 bool server_dispatch(
         oxwc_server *server,
@@ -1989,6 +2031,9 @@ bool server_dispatch(
 	case ACTION_COUNT:
 		return false;
 	}
+
+	if (server->config.warp_cursor && action_moves_focus(action)) warp_to_focused(server);
+	if (server->config.warp_cursor_on_send && action == ACTION_MOVE_TO_MONITOR) warp_to_focused(server);
 	return true;
 }
 

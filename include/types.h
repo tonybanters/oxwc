@@ -138,6 +138,7 @@ struct oxwc_server {
 	oxwc_cursor_mode cursor_mode;
 	oxwc_toplevel *grabbed;
 	oxwc_toplevel *hovered;
+	bool warping;
 	double grab_x, grab_y;
 	int grab_width, grab_height;
 	int grab_pos_x, grab_pos_y;
