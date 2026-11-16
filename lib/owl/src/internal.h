@@ -612,6 +612,9 @@ void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd
 void owl_data_source_release(owl_data_source *source);
 void owl_primary_source_send(owl_primary_source *source, const char *mime_type, int fd);
 void owl_primary_source_release(owl_primary_source *source);
+void owl_data_control_init(owl_display *display);
+void owl_data_control_cleanup(owl_display *display);
+void owl_data_control_send_selection(owl_display *display);
 void owl_drag_start(
     owl_display *display,
     owl_data_source *source,

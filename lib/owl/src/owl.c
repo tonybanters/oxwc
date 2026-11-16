@@ -31,6 +31,7 @@
 #include "kde-server-decoration-protocol.h"
 #include "wlr-screencopy-unstable-v1-protocol.h"
 #include "wp-primary-selection-unstable-v1-protocol.h"
+#include "ext-data-control-v1-protocol.h"
 #include "linux-dmabuf-unstable-v1-protocol.h"
 #include "viewporter-protocol.h"
 #include "ext-session-lock-v1-protocol.h"
@@ -1083,10 +1084,14 @@ static void subcompositor_bind(
  */
 void owl_data_source_send(owl_data_source *source, const char *mime_type, int fd) {
 	if (!source || !source->resource) return;
+	if (source->control) ext_data_control_source_v1_send_send(source->resource, mime_type, fd);
+	else wl_data_source_send_send(source->resource, mime_type, fd);
 }
 
 static void data_source_cancel(owl_data_source *source) {
 	if (!source || !source->resource) return;
+	if (source->control) ext_data_control_source_v1_send_cancelled(source->resource);
+	else wl_data_source_send_cancelled(source->resource);
 }
 
 /**
@@ -1115,6 +1120,8 @@ void owl_data_source_release(owl_data_source *source) {
 		free(source->mime_types[i]);
 	}
 	free(source);
+
+	if (was_selection) owl_data_control_send_selection(display);
 }
 
 static void data_source_destroy_handler(struct wl_resource *resource) {
@@ -1465,6 +1472,7 @@ void owl_selection_set(owl_display *display, owl_data_source *source) {
 		struct wl_client *focus_client = wl_resource_get_client(display->keyboard_focus->resource);
 		owl_selection_send_offer(display, focus_client);
 	}
+	owl_data_control_send_selection(display);
 }
 
 void owl_selection_init(owl_display *display) {
@@ -4399,10 +4407,14 @@ void owl_screencopy_cleanup(owl_display *display) {
 
 void owl_primary_source_send(owl_primary_source *source, const char *mime_type, int fd) {
 	if (!source || !source->resource) return;
+	if (source->control) ext_data_control_source_v1_send_send(source->resource, mime_type, fd);
+	else zwp_primary_selection_source_v1_send_send(source->resource, mime_type, fd);
 }
 
 static void primary_source_cancel(owl_primary_source *source) {
 	if (!source || !source->resource) return;
+	if (source->control) ext_data_control_source_v1_send_cancelled(source->resource);
+	else zwp_primary_selection_source_v1_send_cancelled(source->resource);
 }
 
 void owl_primary_source_release(owl_primary_source *source) {
@@ -5617,6 +5629,7 @@ owl_display *owl_display_create(void) {
 	owl_workspace_init(display);
 	owl_screencopy_init(display);
 	owl_primary_selection_init(display);
+	owl_data_control_init(display);
 	owl_render_init(display);
 	owl_dmabuf_init(display);
 	owl_viewporter_init(display);
@@ -5651,6 +5664,7 @@ void owl_display_destroy(owl_display *display) {
 	owl_idle_cleanup(display);
 	owl_session_lock_cleanup(display);
 	owl_render_cleanup(display);
+	owl_data_control_cleanup(display);
 	owl_primary_selection_cleanup(display);
 	owl_screencopy_cleanup(display);
 	owl_layer_shell_cleanup(display);
