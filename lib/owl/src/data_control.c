@@ -61,6 +61,29 @@ static const struct ext_data_control_offer_v1_interface offer_impl = {
 	.destroy = resource_destroy,
 };
 
+static void primary_offer_destroy_handler(struct wl_resource *resource) {
+	owl_primary_offer *offer = wl_resource_get_user_data(resource);
+	if (!offer) return;
+	if (offer->source) wl_list_remove(&offer->link);
+	free(offer);
+}
+
+static void primary_offer_receive(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        const char *mime_type,
+        int32_t fd
+    ) {
+	owl_primary_offer *offer = wl_resource_get_user_data(resource);
+	if (offer && offer->source) owl_primary_source_send(offer->source, mime_type, fd);
+	close(fd);
+}
+
+static const struct ext_data_control_offer_v1_interface primary_offer_impl = {
+	.receive = primary_offer_receive,
+	.destroy = resource_destroy,
+};
+
 static struct wl_resource *create_offer_resource(owl_control_device *device) {
 	return wl_resource_create(wl_resource_get_client(device->resource),
 		device->wlr ? &zwlr_data_control_offer_v1_interface : &ext_data_control_offer_v1_interface,
@@ -93,6 +116,34 @@ static void device_send_selection(owl_control_device *device) {
 	ext_data_control_device_v1_send_selection(device->resource, offer->resource);
 }
 
+static void device_send_primary(owl_control_device *device) {
+
+	owl_primary_source *source = device->display->primary_source;
+	if (!source) {
+		ext_data_control_device_v1_send_primary_selection(device->resource, NULL);
+		return;
+	}
+
+	owl_primary_offer *offer = calloc(1, sizeof(*offer));
+	if (!offer) return;
+	offer->resource = create_offer_resource(device);
+	if (!offer->resource) {
+		free(offer);
+		return;
+	}
+	offer->display = device->display;
+	offer->source = source;
+	wl_list_insert(&source->offers, &offer->link);
+	wl_resource_set_implementation(offer->resource, &primary_offer_impl, offer,
+		primary_offer_destroy_handler);
+
+	ext_data_control_device_v1_send_data_offer(device->resource, offer->resource);
+	for (int i = 0; i < source->mime_type_count; i++) {
+		ext_data_control_offer_v1_send_offer(offer->resource, source->mime_types[i]);
+	}
+	ext_data_control_device_v1_send_primary_selection(device->resource, offer->resource);
+}
+
 /**
  * every data-control device gets a fresh offer, or NULL if there is no selection
  */
@@ -100,6 +151,13 @@ void owl_data_control_send_selection(owl_display *display) {
 	owl_control_device *device;
 	wl_list_for_each(device, &display->data_control_devices, link) {
 		device_send_selection(device);
+	}
+}
+
+void owl_data_control_send_primary(owl_display *display) {
+	owl_control_device *device;
+	wl_list_for_each(device, &display->data_control_devices, link) {
+		device_send_primary(device);
 	}
 }
 
@@ -190,9 +248,40 @@ static void device_set_selection(
 	owl_selection_set(device->display, data);
 }
 
+static void device_set_primary_selection(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *source_resource
+    ) {
+	owl_control_device *device = wl_resource_get_user_data(resource);
+	if (!device) return;
+
+	owl_primary_source *primary = NULL;
+	if (source_resource) {
+		owl_control_source *source = claim_source(resource, source_resource);
+		if (!source) return;
+
+		primary = calloc(1, sizeof(*primary));
+		if (!primary) {
+			wl_resource_post_no_memory(resource);
+			return;
+		}
+		primary->display = device->display;
+		primary->resource = source->resource;
+		primary->control = true;
+		wl_list_init(&primary->offers);
+		memcpy(primary->mime_types, source->mime_types, sizeof(source->mime_types));
+		primary->mime_type_count = source->mime_type_count;
+		source->mime_type_count = 0;
+		source->primary = primary;
+	}
+	owl_primary_set(device->display, primary);
+}
+
 static const struct ext_data_control_device_v1_interface device_impl = {
 	.set_selection = device_set_selection,
 	.destroy = resource_destroy,
+	.set_primary_selection = device_set_primary_selection,
 };
 
 static void device_destroy_handler(struct wl_resource *resource) {
@@ -249,6 +338,7 @@ static void manager_get_data_device(
 	wl_list_insert(&device->display->data_control_devices, &device->link);
 
 	device_send_selection(device);
+	device_send_primary(device);
 }
 
 static const struct ext_data_control_manager_v1_interface manager_impl = {

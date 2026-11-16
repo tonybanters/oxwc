@@ -4435,6 +4435,8 @@ void owl_primary_source_release(owl_primary_source *source) {
 		free(source->mime_types[i]);
 	}
 	free(source);
+
+	if (was_selection) owl_data_control_send_primary(display);
 }
 
 static void primary_source_destroy_handler(struct wl_resource *resource) {
@@ -4683,6 +4685,7 @@ void owl_primary_set(owl_display *display, owl_primary_source *source) {
 		struct wl_client *focus_client = wl_resource_get_client(display->keyboard_focus->resource);
 		owl_primary_send_offer(display, focus_client);
 	}
+	owl_data_control_send_primary(display);
 }
 
 void owl_primary_selection_init(owl_display *display) {

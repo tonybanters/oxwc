@@ -615,6 +615,7 @@ void owl_primary_source_release(owl_primary_source *source);
 void owl_data_control_init(owl_display *display);
 void owl_data_control_cleanup(owl_display *display);
 void owl_data_control_send_selection(owl_display *display);
+void owl_data_control_send_primary(owl_display *display);
 void owl_drag_start(
     owl_display *display,
     owl_data_source *source,
