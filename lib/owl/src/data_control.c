@@ -117,6 +117,7 @@ static void device_send_selection(owl_control_device *device) {
 }
 
 static void device_send_primary(owl_control_device *device) {
+	if (device->wlr && wl_resource_get_version(device->resource) < 2) return;
 
 	owl_primary_source *source = device->display->primary_source;
 	if (!source) {
