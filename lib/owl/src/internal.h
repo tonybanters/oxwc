@@ -515,6 +515,9 @@ bool owl_pointer_focus_is_client(owl_display *display, struct wl_client *client)
 owl_surface *owl_surface_at(owl_display *display, double x, double y);
 void owl_pointer_constraints_init(owl_display *display);
 void owl_pointer_constraints_cleanup(owl_display *display);
+void owl_pointer_constraints_focus_changed(owl_display *display, owl_surface *surface);
+void owl_pointer_constraints_surface_destroyed(owl_display *display, owl_surface *surface);
+bool owl_pointer_is_locked(owl_display *display);
 void owl_relative_pointer_send(
         owl_display *display,
         uint64_t time_usec,

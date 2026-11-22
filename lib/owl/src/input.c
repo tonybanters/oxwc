@@ -428,6 +428,11 @@ static void handle_pointer_motion(owl_display *display, struct libinput_event_po
                               libinput_event_pointer_get_dx_unaccelerated(event),
                               libinput_event_pointer_get_dy_unaccelerated(event));
 
+    if (owl_pointer_is_locked(display)) {
+        send_pointer_frame(display);
+        return;
+    }
+
     double old_x = display->pointer_x;
     double old_y = display->pointer_y;
     display->pointer_x += dx;
@@ -1188,6 +1193,8 @@ void owl_seat_set_pointer_focus(
             }
         }
     }
+
+    owl_pointer_constraints_focus_changed(display, surface);
 }
 
 void owl_seat_send_key(owl_display *display, uint32_t key, uint32_t state) {

@@ -56,6 +56,7 @@ server_protocols = [
   'xdg-activation-v1',
   'cursor-shape-v1',
   'relative-pointer-unstable-v1',
+  'pointer-constraints-unstable-v1',
   'wlr-foreign-toplevel-management-unstable-v1',
 ]
 

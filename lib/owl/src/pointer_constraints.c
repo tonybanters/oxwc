@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <wayland-server-protocol.h>
 #include "relative-pointer-unstable-v1-protocol.h"
+#include "pointer-constraints-unstable-v1-protocol.h"
 
 typedef struct owl_pointer_constraint {
 	struct wl_resource *resource;
@@ -101,6 +102,170 @@ void owl_relative_pointer_send(
 	}
 }
 
+static void constraint_activate(owl_pointer_constraint *constraint) {
+	if (constraint->active || constraint->spent || !constraint->resource) return;
+	constraint->active = true;
+	active_constraint = constraint;
+	if (constraint->locks) {
+		zwp_locked_pointer_v1_send_locked(constraint->resource);
+	}
+}
+
+static void constraint_deactivate(owl_pointer_constraint *constraint) {
+	if (!constraint->active) return;
+	constraint->active = false;
+	if (active_constraint == constraint) active_constraint = NULL;
+	if (!constraint->persistent) constraint->spent = true;
+	if (!constraint->resource) return;
+	if (constraint->locks) {
+		zwp_locked_pointer_v1_send_unlocked(constraint->resource);
+	}
+}
+
+static void constraint_destroy_handler(struct wl_resource *resource) {
+	owl_pointer_constraint *constraint = wl_resource_get_user_data(resource);
+	if (!constraint) return;
+	if (active_constraint == constraint) active_constraint = NULL;
+	wl_list_remove(&constraint->link);
+	free(constraint);
+}
+
+static void constraint_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void locked_pointer_set_cursor_position_hint(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        wl_fixed_t x,
+        wl_fixed_t y
+    ) {
+}
+
+static const struct zwp_locked_pointer_v1_interface locked_pointer_impl = {
+	.destroy = constraint_destroy,
+	.set_cursor_position_hint = locked_pointer_set_cursor_position_hint,
+};
+
+static const struct zwp_confined_pointer_v1_interface confined_pointer_impl = {
+	.destroy = constraint_destroy,
+};
+
+static void constraint_create(
+        struct wl_client *client,
+        struct wl_resource *manager,
+        uint32_t id,
+        struct wl_resource *surface_resource,
+        uint32_t lifetime,
+        bool locks
+    ) {
+	owl_display *display = wl_resource_get_user_data(manager);
+	owl_surface *surface = owl_surface_from_resource(surface_resource);
+
+	owl_pointer_constraint *other;
+	wl_list_for_each(other, &constraints, link) {
+		if (other->surface == surface && !other->spent) {
+			wl_resource_post_error(manager, ZWP_POINTER_CONSTRAINTS_V1_ERROR_ALREADY_CONSTRAINED,
+				"surface already has a pointer constraint");
+			return;
+		}
+	}
+
+	owl_pointer_constraint *constraint = calloc(1, sizeof(owl_pointer_constraint));
+	if (!constraint) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	if (!constraint->resource) {
+		free(constraint);
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	constraint->display = display;
+	constraint->surface = surface;
+	constraint->locks = locks;
+	constraint->persistent = lifetime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT;
+	wl_list_insert(&constraints, &constraint->link);
+
+	if (locks) {
+		wl_resource_set_implementation(constraint->resource, &locked_pointer_impl,
+			constraint, constraint_destroy_handler);
+	} else {
+		wl_resource_set_implementation(constraint->resource, &confined_pointer_impl,
+			constraint, constraint_destroy_handler);
+	}
+
+	if (surface && display->pointer_focus == surface && !active_constraint) {
+		constraint_activate(constraint);
+	}
+}
+
+static void constraints_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static void constraints_lock_pointer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface,
+        struct wl_resource *pointer,
+        struct wl_resource *region,
+        uint32_t lifetime
+    ) {
+	constraint_create(client, resource, id, surface, lifetime, true);
+}
+
+static const struct zwp_pointer_constraints_v1_interface constraints_impl = {
+	.destroy = constraints_destroy,
+	.lock_pointer = constraints_lock_pointer,
+};
+
+static void constraints_bind(
+        struct wl_client *client,
+        void *data,
+        uint32_t version,
+        uint32_t id
+    ) {
+	struct wl_resource *resource = wl_resource_create(client,
+		&zwp_pointer_constraints_v1_interface, 1, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(resource, &constraints_impl, data, NULL);
+}
+
+bool owl_pointer_is_locked(owl_display *display) {
+	return active_constraint && active_constraint->locks;
+}
+
+void owl_pointer_constraints_focus_changed(owl_display *display, owl_surface *surface) {
+	if (active_constraint && active_constraint->surface != surface) {
+		constraint_deactivate(active_constraint);
+	}
+	if (!surface || active_constraint) return;
+
+	owl_pointer_constraint *constraint;
+	wl_list_for_each(constraint, &constraints, link) {
+		if (constraint->surface == surface && !constraint->spent) {
+			constraint_activate(constraint);
+			return;
+		}
+	}
+}
+
+void owl_pointer_constraints_surface_destroyed(owl_display *display, owl_surface *surface) {
+	owl_pointer_constraint *constraint;
+	wl_list_for_each(constraint, &constraints, link) {
+		if (constraint->surface != surface) continue;
+		constraint_deactivate(constraint);
+		constraint->surface = NULL;
+		constraint->spent = true;
+	}
+}
+
 void owl_pointer_constraints_init(owl_display *display) {
 	wl_list_init(&relative_pointers);
 	wl_list_init(&constraints);
@@ -111,6 +276,9 @@ void owl_pointer_constraints_init(owl_display *display) {
 	if (!relative_pointer_global) {
 		fprintf(stderr, "owl: failed to create relative pointer global\n");
 	}
+
+	constraints_global = wl_global_create(display->wayland_display,
+		&zwp_pointer_constraints_v1_interface, 1, display, constraints_bind);
 	if (!constraints_global) {
 		fprintf(stderr, "owl: failed to create pointer constraints global\n");
 	}
