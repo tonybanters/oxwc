@@ -5641,6 +5641,7 @@ owl_display *owl_display_create(void) {
 	owl_activation_init(display);
 	owl_foreign_toplevel_init(display);
 	owl_cursor_shape_init(display);
+	owl_pointer_constraints_init(display);
 	owl_xwayland_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -5661,6 +5662,7 @@ void owl_display_destroy(owl_display *display) {
 	if (display->wayland_display) wl_display_destroy_clients(display->wayland_display);
 
 	owl_xwayland_cleanup(display);
+	owl_pointer_constraints_cleanup(display);
 	owl_cursor_shape_cleanup(display);
 	owl_foreign_toplevel_cleanup(display);
 	owl_activation_cleanup(display);

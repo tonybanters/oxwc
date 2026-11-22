@@ -55,6 +55,7 @@ server_protocols = [
   'idle-inhibit-unstable-v1',
   'xdg-activation-v1',
   'cursor-shape-v1',
+  'relative-pointer-unstable-v1',
   'wlr-foreign-toplevel-management-unstable-v1',
 ]
 
@@ -155,6 +156,7 @@ owl = static_library(
     'lib/owl/src/data_control.c',
     'lib/owl/src/foreign_toplevel.c',
     'lib/owl/src/cursor_shape.c',
+    'lib/owl/src/pointer_constraints.c',
     'lib/owl/src/xwayland.c',
   ),
   server_proto_src,

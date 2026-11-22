@@ -424,6 +424,10 @@ static void handle_pointer_motion(owl_display *display, struct libinput_event_po
     double dx = libinput_event_pointer_get_dx(event);
     double dy = libinput_event_pointer_get_dy(event);
 
+    owl_relative_pointer_send(display, libinput_event_pointer_get_time_usec(event), dx, dy,
+                              libinput_event_pointer_get_dx_unaccelerated(event),
+                              libinput_event_pointer_get_dy_unaccelerated(event));
+
     double old_x = display->pointer_x;
     double old_y = display->pointer_y;
     display->pointer_x += dx;
