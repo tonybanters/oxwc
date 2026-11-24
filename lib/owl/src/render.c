@@ -643,6 +643,14 @@ void owl_render_surface(
 	float src_w = 1.0f, src_h = 1.0f;
 
 	owl_viewport_state *vp = &surface->current.viewport;
+
+	if (vp->has_src) {
+		float buffer_scale = surface->current.buffer_scale > 0 ? surface->current.buffer_scale : 1;
+		src_x = vp->src_x * buffer_scale / surface->texture_width;
+		src_y = vp->src_y * buffer_scale / surface->texture_height;
+		src_w = vp->src_width * buffer_scale / surface->texture_width;
+		src_h = vp->src_height * buffer_scale / surface->texture_height;
+	}
 	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
 
 	glActiveTexture(GL_TEXTURE0);

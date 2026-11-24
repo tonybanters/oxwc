@@ -98,6 +98,7 @@ typedef struct owl_surface_state {
 	owl_viewport_state viewport;
 	int32_t buffer_x;
 	int32_t buffer_y;
+	int32_t buffer_scale;
 	bool buffer_attached;
 	struct wl_list frame_callbacks;
 	int32_t damage_x;

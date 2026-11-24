@@ -758,6 +758,7 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 	}
 
 	surface->current.viewport = surface->pending.viewport;
+	surface->current.buffer_scale = surface->pending.buffer_scale;
 
 	wl_list_insert_list(&surface->current.frame_callbacks, &surface->pending.frame_callbacks);
 	wl_list_init(&surface->pending.frame_callbacks);
@@ -830,6 +831,20 @@ static void surface_set_buffer_transform(
     ) {
 }
 
+static void surface_set_buffer_scale(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        int32_t scale
+    ) {
+	owl_surface *surface = wl_resource_get_user_data(resource);
+	if (!surface) return;
+	if (scale < 1) {
+		wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE, "buffer scale must be positive");
+		return;
+	}
+	surface->pending.buffer_scale = scale;
+}
+
 static void surface_damage_buffer(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -858,6 +873,7 @@ static const struct wl_surface_interface surface_interface = {
 	.set_input_region = surface_set_input_region,
 	.commit = surface_commit,
 	.set_buffer_transform = surface_set_buffer_transform,
+	.set_buffer_scale = surface_set_buffer_scale,
 	.damage_buffer = surface_damage_buffer,
 	.offset = surface_offset,
 };
