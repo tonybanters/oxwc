@@ -141,6 +141,15 @@ static int current_screen_width = 0;
 static int current_screen_height = 0;
 static int render_origin_x = 0;
 static int render_origin_y = 0;
+static float render_scale = 1.0f;
+
+/**
+ * rounds a position to a whole pixel of the monitor being drawn, so scaled
+ * monitors don't smear text across two pixels
+ */
+static float snap_to_pixel(float value) {
+	return roundf(value * render_scale) / render_scale;
+}
 
 static float quad_vertices[] = {
     0.0f, 0.0f, 0.0f, 0.0f,
@@ -521,6 +530,9 @@ void owl_render_rect(
     glUseProgram(solid_shader_program);
 
     glUniform2f(solid_uniform_screen_size, (float)current_screen_width, (float)current_screen_height);
+    glUniform2f(solid_uniform_rect_pos,
+        snap_to_pixel((float)(x - render_origin_x)), snap_to_pixel((float)(y - render_origin_y)));
+    glUniform2f(solid_uniform_rect_size, snap_to_pixel((float)w), snap_to_pixel((float)h));
     glUniform4f(solid_uniform_color, r, g, b, a);
 
     glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
@@ -651,6 +663,10 @@ void owl_render_surface(
 		src_w = vp->src_width * buffer_scale / surface->texture_width;
 		src_h = vp->src_height * buffer_scale / surface->texture_height;
 	}
+
+	glUniform2f(uniform_surface_pos,
+		snap_to_pixel((float)(x - render_origin_x)), snap_to_pixel((float)(y - render_origin_y)));
+	glUniform2f(uniform_surface_size, snap_to_pixel((float)width), snap_to_pixel((float)height));
 	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
 
 	glActiveTexture(GL_TEXTURE0);
@@ -871,6 +887,7 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     current_screen_height = output->height;
     render_origin_x = output->x;
     render_origin_y = output->y;
+    render_scale = output->scale > 0.0f ? output->scale : 1.0f;
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
