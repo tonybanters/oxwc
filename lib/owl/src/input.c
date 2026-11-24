@@ -437,6 +437,7 @@ static void handle_pointer_motion(owl_display *display, struct libinput_event_po
     double old_y = display->pointer_y;
     display->pointer_x += dx;
     display->pointer_y += dy;
+    owl_pointer_confine(display, old_x, old_y);
     pointer_moved(display);
 }
 

@@ -518,6 +518,7 @@ void owl_pointer_constraints_cleanup(owl_display *display);
 void owl_pointer_constraints_focus_changed(owl_display *display, owl_surface *surface);
 void owl_pointer_constraints_surface_destroyed(owl_display *display, owl_surface *surface);
 bool owl_pointer_is_locked(owl_display *display);
+void owl_pointer_confine(owl_display *display, double old_x, double old_y);
 void owl_relative_pointer_send(
         owl_display *display,
         uint64_t time_usec,

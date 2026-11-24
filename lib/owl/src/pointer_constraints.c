@@ -108,6 +108,8 @@ static void constraint_activate(owl_pointer_constraint *constraint) {
 	active_constraint = constraint;
 	if (constraint->locks) {
 		zwp_locked_pointer_v1_send_locked(constraint->resource);
+	} else {
+		zwp_confined_pointer_v1_send_confined(constraint->resource);
 	}
 }
 
@@ -119,6 +121,8 @@ static void constraint_deactivate(owl_pointer_constraint *constraint) {
 	if (!constraint->resource) return;
 	if (constraint->locks) {
 		zwp_locked_pointer_v1_send_unlocked(constraint->resource);
+	} else {
+		zwp_confined_pointer_v1_send_unconfined(constraint->resource);
 	}
 }
 
@@ -134,6 +138,13 @@ static void constraint_destroy(struct wl_client *client, struct wl_resource *res
 	wl_resource_destroy(resource);
 }
 
+static void constraint_set_region(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *region
+    ) {
+}
+
 static void locked_pointer_set_cursor_position_hint(
         struct wl_client *client,
         struct wl_resource *resource,
@@ -145,10 +156,12 @@ static void locked_pointer_set_cursor_position_hint(
 static const struct zwp_locked_pointer_v1_interface locked_pointer_impl = {
 	.destroy = constraint_destroy,
 	.set_cursor_position_hint = locked_pointer_set_cursor_position_hint,
+	.set_region = constraint_set_region,
 };
 
 static const struct zwp_confined_pointer_v1_interface confined_pointer_impl = {
 	.destroy = constraint_destroy,
+	.set_region = constraint_set_region,
 };
 
 static void constraint_create(
@@ -176,6 +189,9 @@ static void constraint_create(
 		wl_client_post_no_memory(client);
 		return;
 	}
+
+	constraint->resource = wl_resource_create(client,
+		locks ? &zwp_locked_pointer_v1_interface : &zwp_confined_pointer_v1_interface, 1, id);
 	if (!constraint->resource) {
 		free(constraint);
 		wl_client_post_no_memory(client);
@@ -217,9 +233,22 @@ static void constraints_lock_pointer(
 	constraint_create(client, resource, id, surface, lifetime, true);
 }
 
+static void constraints_confine_pointer(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface,
+        struct wl_resource *pointer,
+        struct wl_resource *region,
+        uint32_t lifetime
+    ) {
+	constraint_create(client, resource, id, surface, lifetime, false);
+}
+
 static const struct zwp_pointer_constraints_v1_interface constraints_impl = {
 	.destroy = constraints_destroy,
 	.lock_pointer = constraints_lock_pointer,
+	.confine_pointer = constraints_confine_pointer,
 };
 
 static void constraints_bind(
@@ -239,6 +268,28 @@ static void constraints_bind(
 
 bool owl_pointer_is_locked(owl_display *display) {
 	return active_constraint && active_constraint->locks;
+}
+
+/**
+ * keeps a confined pointer on its surface. tries each axis on its own first so
+ * the pointer slides along the edge instead of sticking
+ */
+void owl_pointer_confine(owl_display *display, double old_x, double old_y) {
+	owl_pointer_constraint *constraint = active_constraint;
+	if (!constraint || constraint->locks) return;
+
+	double x = display->pointer_x;
+	double y = display->pointer_y;
+	if (owl_surface_at(display, x, y) == constraint->surface) return;
+
+	if (owl_surface_at(display, x, old_y) == constraint->surface) {
+		display->pointer_y = old_y;
+	} else if (owl_surface_at(display, old_x, y) == constraint->surface) {
+		display->pointer_x = old_x;
+	} else {
+		display->pointer_x = old_x;
+		display->pointer_y = old_y;
+	}
 }
 
 void owl_pointer_constraints_focus_changed(owl_display *display, owl_surface *surface) {
