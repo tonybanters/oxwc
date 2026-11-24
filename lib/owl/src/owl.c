@@ -4874,6 +4874,16 @@ static int handle_drm_event(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
+typedef struct owl_dmabuf_table_entry {
+	uint32_t format;
+	uint32_t padding;
+	uint64_t modifier;
+} owl_dmabuf_table_entry;
+
+static int dmabuf_table_fd = -1;
+static uint32_t dmabuf_table_entries = 0;
+static dev_t dmabuf_main_device = 0;
+
 static void dmabuf_buffer_destroy_handler(struct wl_resource *resource) {
 	owl_dmabuf_buffer *buffer = wl_resource_get_user_data(resource);
 	owl_dmabuf_buffer_destroy(buffer);
@@ -5101,9 +5111,82 @@ static void dmabuf_create_params(
 		dmabuf_params_destroy_handler);
 }
 
+static void dmabuf_feedback_destroy(struct wl_client *client, struct wl_resource *resource) {
+	wl_resource_destroy(resource);
+}
+
+static const struct zwp_linux_dmabuf_feedback_v1_interface dmabuf_feedback_impl = {
+	.destroy = dmabuf_feedback_destroy,
+};
+
+/**
+ * one tranche holding every format the gpu can import, all on the device we
+ * render with
+ */
+static void dmabuf_send_feedback(
+        owl_display *display,
+        struct wl_client *client,
+        struct wl_resource *manager,
+        uint32_t id
+    ) {
+	struct wl_resource *feedback = wl_resource_create(client,
+		&zwp_linux_dmabuf_feedback_v1_interface, wl_resource_get_version(manager), id);
+	if (!feedback) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+	wl_resource_set_implementation(feedback, &dmabuf_feedback_impl, NULL, NULL);
+
+	struct wl_array device;
+	wl_array_init(&device);
+	dev_t *dev = wl_array_add(&device, sizeof(dev_t));
+	struct wl_array indices;
+	wl_array_init(&indices);
+	uint16_t *index = wl_array_add(&indices, dmabuf_table_entries * sizeof(uint16_t));
+	if (!dev || !index) {
+		wl_array_release(&device);
+		wl_array_release(&indices);
+		wl_client_post_no_memory(client);
+		return;
+	}
+	*dev = dmabuf_main_device;
+	for (uint32_t i = 0; i < dmabuf_table_entries; i++) index[i] = (uint16_t)i;
+
+	zwp_linux_dmabuf_feedback_v1_send_format_table(feedback, dmabuf_table_fd,
+		dmabuf_table_entries * sizeof(owl_dmabuf_table_entry));
+	zwp_linux_dmabuf_feedback_v1_send_main_device(feedback, &device);
+	zwp_linux_dmabuf_feedback_v1_send_tranche_target_device(feedback, &device);
+	zwp_linux_dmabuf_feedback_v1_send_tranche_flags(feedback, 0);
+	zwp_linux_dmabuf_feedback_v1_send_tranche_formats(feedback, &indices);
+	zwp_linux_dmabuf_feedback_v1_send_tranche_done(feedback);
+	zwp_linux_dmabuf_feedback_v1_send_done(feedback);
+
+	wl_array_release(&device);
+	wl_array_release(&indices);
+}
+
+static void dmabuf_get_default_feedback(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id
+    ) {
+	dmabuf_send_feedback(wl_resource_get_user_data(resource), client, resource, id);
+}
+
+static void dmabuf_get_surface_feedback(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        uint32_t id,
+        struct wl_resource *surface
+    ) {
+	dmabuf_send_feedback(wl_resource_get_user_data(resource), client, resource, id);
+}
+
 static const struct zwp_linux_dmabuf_v1_interface dmabuf_impl = {
 	.destroy = dmabuf_destroy,
 	.create_params = dmabuf_create_params,
+	.get_default_feedback = dmabuf_get_default_feedback,
+	.get_surface_feedback = dmabuf_get_surface_feedback,
 };
 
 static void dmabuf_bind(
@@ -5113,15 +5196,79 @@ static void dmabuf_bind(
         uint32_t id
     ) {
 	owl_display *display = data;
-	wl_client_post_no_memory(client);
-	return;
+	uint32_t max_version = dmabuf_table_fd >= 0 ? 4 : 3;
+	uint32_t bound_version = version < max_version ? version : max_version;
+
+	struct wl_resource *resource = wl_resource_create(client,
+		&zwp_linux_dmabuf_v1_interface, bound_version, id);
+	if (!resource) {
+		wl_client_post_no_memory(client);
+		return;
+	}
+
+	wl_resource_set_implementation(resource, &dmabuf_impl, display, NULL);
+	if (bound_version >= 4) return;
 
 	for (int i = 0; i < display->dmabuf_format_count; i++) {
 		owl_drm_format *fmt = &display->dmabuf_formats[i];
+		if (fmt->modifier_count == 0) zwp_linux_dmabuf_v1_send_format(resource, fmt->format);
 		for (int j = 0; j < fmt->modifier_count; j++) {
 			uint64_t mod = fmt->modifiers[j];
+			zwp_linux_dmabuf_v1_send_modifier(resource, fmt->format,
+				mod >> 32, mod & 0xFFFFFFFF);
 		}
 	}
+}
+
+/**
+ * version 4 clients read formats from a shared table instead of events.
+ * xwayland wants this before it turns on gpu rendering
+ */
+static void dmabuf_build_format_table(owl_display *display) {
+	struct stat drm_stat;
+	if (fstat(display->drm_fd, &drm_stat) != 0) return;
+
+	uint32_t entries = 0;
+	for (int i = 0; i < display->dmabuf_format_count; i++) {
+		int count = display->dmabuf_formats[i].modifier_count;
+		entries += count > 0 ? count : 1;
+	}
+	if (entries == 0 || entries > UINT16_MAX) return;
+
+	size_t size = entries * sizeof(owl_dmabuf_table_entry);
+	int fd = memfd_create("owl-dmabuf-formats", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+	if (fd < 0) return;
+	if (ftruncate(fd, size) != 0) {
+		close(fd);
+		return;
+	}
+
+	owl_dmabuf_table_entry *table = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (table == MAP_FAILED) {
+		close(fd);
+		return;
+	}
+
+	uint32_t next = 0;
+	for (int i = 0; i < display->dmabuf_format_count; i++) {
+		owl_drm_format *fmt = &display->dmabuf_formats[i];
+		if (fmt->modifier_count == 0) {
+			table[next].format = fmt->format;
+			table[next].modifier = DRM_FORMAT_MOD_INVALID;
+			next++;
+		}
+		for (int j = 0; j < fmt->modifier_count; j++) {
+			table[next].format = fmt->format;
+			table[next].modifier = fmt->modifiers[j];
+			next++;
+		}
+	}
+	munmap(table, size);
+	fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE);
+
+	dmabuf_table_fd = fd;
+	dmabuf_table_entries = entries;
+	dmabuf_main_device = drm_stat.st_rdev;
 }
 
 void owl_dmabuf_init(owl_display *display) {
@@ -5130,6 +5277,11 @@ void owl_dmabuf_init(owl_display *display) {
 		fprintf(stderr, "owl: dmabuf import not supported, skipping\n");
 		return;
 	}
+
+	dmabuf_build_format_table(display);
+
+	display->dmabuf_global = wl_global_create(display->wayland_display,
+		&zwp_linux_dmabuf_v1_interface, dmabuf_table_fd >= 0 ? 4 : 3, display, dmabuf_bind);
 
 	if (!display->dmabuf_global) {
 		fprintf(stderr, "owl: failed to create dmabuf global\n");
@@ -5141,6 +5293,10 @@ void owl_dmabuf_cleanup(owl_display *display) {
 	if (display->dmabuf_global) {
 		wl_global_destroy(display->dmabuf_global);
 		display->dmabuf_global = NULL;
+	}
+	if (dmabuf_table_fd >= 0) {
+		close(dmabuf_table_fd);
+		dmabuf_table_fd = -1;
 	}
 }
 
