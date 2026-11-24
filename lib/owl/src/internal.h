@@ -126,6 +126,7 @@ typedef struct owl_surface {
 	int32_t texture_height;
 	bool has_content;
 	owl_output *output;
+	struct owl_dmabuf_buffer *held_dmabuf;
 	struct wl_list link;
 	owl_viewport *viewport;
 	struct owl_surface *parent;
@@ -645,6 +646,7 @@ void owl_dmabuf_init(owl_display *display);
 void owl_dmabuf_cleanup(owl_display *display);
 bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer);
 void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer);
+void owl_surface_release_dmabuf(owl_surface *surface);
 
 void owl_session_lock_init(owl_display *display);
 void owl_session_lock_cleanup(owl_display *display);

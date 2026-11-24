@@ -470,12 +470,26 @@ bool owl_dmabuf_import(owl_display *display, owl_dmabuf_buffer *buffer) {
 	return true;
 }
 
+/**
+ * dmabufs are shown without a copy, so only release once the surface shows
+ * something else or the client draws into a frame that is still on screen
+ */
+void owl_surface_release_dmabuf(owl_surface *surface) {
+	owl_dmabuf_buffer *buffer = surface->held_dmabuf;
+	if (!buffer) return;
+	surface->held_dmabuf = NULL;
+	surface->texture_id = 0;
+	if (buffer->resource) wl_buffer_send_release(buffer->resource);
+}
+
 void owl_dmabuf_buffer_destroy(owl_dmabuf_buffer *buffer) {
 	if (!buffer) return;
 
 	if (buffer->display) {
 		owl_surface *surface;
 		wl_list_for_each(surface, &buffer->display->surfaces, link) {
+			if (surface->held_dmabuf != buffer) continue;
+			surface->held_dmabuf = NULL;
 			surface->texture_id = 0;
 		}
 	}
@@ -546,6 +560,17 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 			}
 		}
 
+		if (surface->held_dmabuf != buffer) {
+			if (surface->held_dmabuf) {
+				owl_surface_release_dmabuf(surface);
+			} else if (surface->texture_id &&
+			           eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+			                          display->egl_context)) {
+				glDeleteTextures(1, &surface->texture_id);
+			}
+			surface->held_dmabuf = buffer;
+		}
+
 		surface->texture_id = buffer->texture_id;
 		surface->texture_width = buffer->width;
 		surface->texture_height = buffer->height;
@@ -561,6 +586,8 @@ uint32_t owl_render_upload_texture(owl_display *display, owl_surface *surface) {
 
 	if (!eglMakeCurrent(display->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, display->egl_context))
 		return 0;
+
+	owl_surface_release_dmabuf(surface);
 	if (surface->texture_id == 0)
 		glGenTextures(1, &surface->texture_id);
 

@@ -497,6 +497,7 @@ static void surface_destroy_handler(struct wl_resource *resource) {
 	owl_xwayland_surface_destroyed(display, surface);
 	owl_idle_inhibitor_surface_destroyed(display, surface);
 	owl_pointer_constraints_surface_destroyed(display, surface);
+	owl_surface_release_dmabuf(surface);
 
 	if (surface->parent) {
 		wl_list_remove(&surface->child_link);
