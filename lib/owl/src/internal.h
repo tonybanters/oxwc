@@ -390,6 +390,8 @@ struct owl_display {
 	bool popup_grab_swallow_release;
 
 	struct wl_list surfaces;
+	struct wl_list output_resources;
+	struct wl_list xdg_output_resources;
 	int surface_count;
 	struct wl_global *compositor_global;
 	struct wl_global *shm_global;

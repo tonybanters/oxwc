@@ -862,6 +862,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         fprintf(stderr, "owl: failed to make EGL context current\n");
         return;
     }
+
+    glViewport(0, 0, output->pixel_width, output->pixel_height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -1047,10 +1049,13 @@ void owl_screencopy_do_copy(owl_screencopy_frame *frame) {
     }
 
     void *dst = (char *)buffer->pool->data + buffer->offset;
+    int gl_y = output->pixel_height - frame->y - frame->height;
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT 0x80E1
 #endif
+    glReadPixels(frame->x, gl_y, frame->width, frame->height,
+                 GL_BGRA_EXT, GL_UNSIGNED_BYTE, dst);
 
     GLenum err = glGetError();
     if (err != GL_NO_ERROR) {

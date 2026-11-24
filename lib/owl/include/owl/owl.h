@@ -148,6 +148,8 @@ typedef struct owl_output {
 	int y;
 	int width;
 	int height;
+	int pixel_width;
+	int pixel_height;
 	float scale;
 	char *name;
 
@@ -281,6 +283,7 @@ bool owl_output_set_mode(
         int refresh
     );
 void owl_output_set_position(owl_output *output, int x, int y);
+void owl_output_set_scale(owl_output *output, float scale);
 void owl_output_set_power(owl_output *output, bool on);
 bool owl_output_is_powered_off(owl_output *output);
 

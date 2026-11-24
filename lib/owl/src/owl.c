@@ -1631,6 +1631,8 @@ void owl_drag_cancel(owl_display *display) {
 
 void owl_surface_init(owl_display *display) {
 	wl_list_init(&display->surfaces);
+	wl_list_init(&display->output_resources);
+	wl_list_init(&display->xdg_output_resources);
 	owl_selection_init(display);
 
 	display->compositor_global = wl_global_create(display->wayland_display,
@@ -3088,6 +3090,31 @@ static const struct wl_output_interface output_impl = {
 	.release = wl_output_release,
 };
 
+static void output_resource_destroy_handler(struct wl_resource *resource) {
+	wl_list_remove(wl_resource_get_link(resource));
+}
+
+static void wl_output_send_state(owl_output *output, struct wl_resource *resource) {
+	uint32_t version = wl_resource_get_version(resource);
+
+	wl_output_send_geometry(resource, output->x, output->y, 0, 0,
+		WL_OUTPUT_SUBPIXEL_UNKNOWN, "owl", output->name, WL_OUTPUT_TRANSFORM_NORMAL);
+	wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
+		output->pixel_width, output->pixel_height,
+		((drmModeModeInfo *)output->drm_mode)->vrefresh * 1000);
+	if (version >= 2) {
+		wl_output_send_scale(resource, (int32_t)ceilf(output->scale));
+		wl_output_send_done(resource);
+	}
+}
+
+static void xdg_output_send_state(owl_output *output, struct wl_resource *xdg_output) {
+
+	zxdg_output_v1_send_logical_position(xdg_output, output->x, output->y);
+	zxdg_output_v1_send_logical_size(xdg_output, output->width, output->height);
+	if (wl_resource_get_version(xdg_output) < 3) zxdg_output_v1_send_done(xdg_output);
+}
+
 static void wl_output_bind(
         struct wl_client *client,
         void *data,
@@ -3103,10 +3130,14 @@ static void wl_output_bind(
 		return;
 	}
 
+	wl_resource_set_implementation(resource, &output_impl, output, output_resource_destroy_handler);
+	wl_list_insert(&output->display->output_resources, wl_resource_get_link(resource));
+
 	if (bound_version >= 4) {
 		wl_output_send_name(resource, output->name);
 		wl_output_send_description(resource, output->name);
 	}
+	wl_output_send_state(output, resource);
 }
 
 static void xdg_output_destroy(struct wl_client *client, struct wl_resource *resource) {
@@ -3138,10 +3169,14 @@ static void xdg_output_manager_get_xdg_output(
 		return;
 	}
 
+	wl_resource_set_implementation(xdg_output, &xdg_output_impl, output, output_resource_destroy_handler);
+	wl_list_insert(&display->xdg_output_resources, wl_resource_get_link(xdg_output));
+
 	if (version >= 2) {
 		zxdg_output_v1_send_name(xdg_output, output->name);
 		zxdg_output_v1_send_description(xdg_output, output->name);
 	}
+	xdg_output_send_state(output, xdg_output);
 	if (version >= 3 && wl_resource_get_version(output_resource) >= 2) {
 		wl_output_send_done(output_resource);
 	}
@@ -3181,7 +3216,11 @@ static owl_output *create_output(
 	output->drm_connector_id = connector->connector_id;
 	output->drm_crtc_id = crtc->crtc_id;
 	memcpy(output->drm_mode, &connector->modes[0], sizeof(drmModeModeInfo));
+	output->pixel_width = ((drmModeModeInfo *)output->drm_mode)->hdisplay;
+	output->pixel_height = ((drmModeModeInfo *)output->drm_mode)->vdisplay;
 	output->scale = 1.0f;
+	output->width = output->pixel_width;
+	output->height = output->pixel_height;
 	output->x = 0;
 	output->y = 0;
 	for (int i = 0; i < display->output_count; i++) {
@@ -3203,6 +3242,10 @@ static owl_output *create_output(
 	char name_buffer[64];
 	snprintf(name_buffer, sizeof(name_buffer), "%s-%d", type_name, connector->connector_type_id);
 	output->name = strdup(name_buffer);
+
+	output->gbm_surface = gbm_surface_create(display->gbm_device,
+		output->pixel_width, output->pixel_height,
+		GBM_FORMAT_XRGB8888, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
 
 	if (!output->gbm_surface) {
 		free(output->name);
@@ -3428,6 +3471,8 @@ void owl_output_init(owl_display *display) {
 		output->display = display;
 		output->width = 1920;
 		output->height = 1080;
+		output->pixel_width = 1920;
+		output->pixel_height = 1080;
 		output->scale = 1.0f;
 		output->name = strdup("HEADLESS-1");
 		output->wl_output_global = wl_global_create(display->wayland_display,
@@ -3538,6 +3583,31 @@ void owl_output_free_modes(owl_output_mode *modes) {
 	free(modes);
 }
 
+/**
+ * resends an output's position, mode and scale to every client that bound it
+ */
+static void output_changed(owl_output *output, bool resized) {
+	owl_display *display = output->display;
+
+	struct wl_resource *resource;
+	wl_resource_for_each(resource, &display->xdg_output_resources) {
+		if (wl_resource_get_user_data(resource) == output) xdg_output_send_state(output, resource);
+	}
+	wl_resource_for_each(resource, &display->output_resources) {
+		if (wl_resource_get_user_data(resource) == output) wl_output_send_state(output, resource);
+	}
+
+	if (resized) {
+		for (int i = 0; i < display->layer_surface_count; i++) {
+			owl_layer_surface *ls = display->layer_surfaces[i];
+			if (!ls || ls->output != output || !ls->initial_configure_sent) continue;
+			owl_layer_surface_send_configure_impl(ls, ls->width, ls->height);
+		}
+		owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_MODE_CHANGE, output);
+	}
+	owl_display_request_frame(display);
+}
+
 bool owl_output_set_mode(
         owl_output *output,
         int width,
@@ -3599,6 +3669,14 @@ bool owl_output_set_mode(
 	}
 
 	memcpy(output->drm_mode, best_mode, sizeof(drmModeModeInfo));
+	output->pixel_width = best_mode->hdisplay;
+	output->pixel_height = best_mode->vdisplay;
+	output->width = (int)lroundf(output->pixel_width / output->scale);
+	output->height = (int)lroundf(output->pixel_height / output->scale);
+
+	output->gbm_surface = gbm_surface_create(display->gbm_device,
+		output->pixel_width, output->pixel_height,
+		GBM_FORMAT_XRGB8888, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
 
 	if (!output->gbm_surface) {
 		drmModeFreeConnector(connector);
@@ -3618,7 +3696,11 @@ bool owl_output_set_mode(
 	drmModeSetCrtc(display->drm_fd, output->drm_crtc_id, -1, 0, 0,
 	               &output->drm_connector_id, 1, best_mode);
 
+	fprintf(stderr, "owl: output %s mode set to %dx%d@%d\n",
+		output->name, output->pixel_width, output->pixel_height, best_mode->vrefresh);
+
 	drmModeFreeConnector(connector);
+	output_changed(output, true);
 	return true;
 }
 
@@ -3627,6 +3709,24 @@ void owl_output_set_position(owl_output *output, int x, int y) {
 	if (output->x == x && output->y == y) return;
 	output->x = x;
 	output->y = y;
+	output_changed(output, false);
+}
+
+/**
+ * the layout size shrinks by the scale, clients keep rendering at full resolution
+ */
+void owl_output_set_scale(owl_output *output, float scale) {
+	if (!output) return;
+	if (scale < 0.5f || scale > 4.0f) scale = 1.0f;
+	scale = roundf(scale * 120.0f) / 120.0f;
+	if (output->scale == scale) return;
+
+	output->scale = scale;
+	output->width = (int)lroundf(output->pixel_width / scale);
+	output->height = (int)lroundf(output->pixel_height / scale);
+	fprintf(stderr, "owl: output %s scale set to %.2f (%dx%d)\n",
+		output->name, scale, output->width, output->height);
+	output_changed(output, true);
 }
 
 /**
@@ -4326,7 +4426,12 @@ static void screencopy_manager_capture_output(
 		return;
 	}
 
-	wl_resource_post_no_memory(resource);
+	owl_screencopy_frame *frame = create_screencopy_frame(display, client, frame_id, output,
+		0, 0, output->pixel_width, output->pixel_height, overlay_cursor != 0, version);
+
+	if (!frame) {
+		wl_resource_post_no_memory(resource);
+	}
 }
 
 static void screencopy_manager_capture_output_region(
@@ -4362,6 +4467,8 @@ static void screencopy_manager_capture_output_region(
 
 	if (x < 0) x = 0;
 	if (y < 0) y = 0;
+	if (x + w > output->pixel_width) w = output->pixel_width - x;
+	if (y + h > output->pixel_height) h = output->pixel_height - y;
 	if (w <= 0 || h <= 0) {
 		struct wl_resource *frame_resource = wl_resource_create(client, &zwlr_screencopy_frame_v1_interface, version, frame_id);
 		if (frame_resource) {
