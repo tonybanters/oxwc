@@ -715,6 +715,7 @@ owl_surface *owl_surface_tree_at(
 
 	int width = 0;
 	int height = 0;
+	if (surface->has_content) owl_surface_get_size(surface, &width, &height);
 	if (surface->has_content &&
 	    x >= 0 && y >= 0 && x < width && y < height &&
 	    owl_surface_accepts_input(surface, x, y)) {
@@ -794,6 +795,9 @@ static void surface_commit(struct wl_client *client, struct wl_resource *resourc
 
 		owl_window *window = find_window_for_surface(surface->display, surface);
 		if (window && window->xdg_toplevel_resource && !window->mapped) {
+			if (window->width == 0 && window->height == 0) {
+				owl_surface_get_size(surface, &window->width, &window->height);
+			}
 			debug("MAP   window=%p app_id=%s title=\"%s\" pos=(%d,%d) size=(%dx%d) "
 			      "buffer=(%dx%d) geom=(%d,%d %dx%d) render_at=(%d,%d)\n",
 			      (void *)window, window->app_id ? window->app_id : "?",
@@ -1763,6 +1767,9 @@ void owl_layer_surface_get_origin(owl_layer_surface *ls, int *x, int *y) {
 
 	int surf_w = ls->configured_width;
 	int surf_h = ls->configured_height;
+	if (ls->surface && ls->surface->has_content) {
+		owl_surface_get_size(ls->surface, &surf_w, &surf_h);
+	}
 
 	uint32_t both_horiz = OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT;
 	uint32_t both_vert = OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM;
@@ -3388,6 +3395,8 @@ static void remove_output(owl_display *display, int index) {
 	wl_list_for_each(window, &display->windows, link) {
 		if (window->output == output) window->output = NULL;
 	}
+
+	owl_scale_output_removed(display, output);
 	owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_DISCONNECT, output);
 	destroy_output(output);
 
@@ -3605,6 +3614,8 @@ static void output_changed(owl_output *output, bool resized) {
 		}
 		owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_MODE_CHANGE, output);
 	}
+
+	owl_update_surface_outputs(display);
 	owl_display_request_frame(display);
 }
 
@@ -5923,6 +5934,7 @@ owl_display *owl_display_create(void) {
 	owl_foreign_toplevel_init(display);
 	owl_cursor_shape_init(display);
 	owl_pointer_constraints_init(display);
+	owl_scale_init(display);
 	owl_xwayland_init(display);
 
 	wl_display_add_client_created_listener(display->wayland_display, &client_created_listener);
@@ -5944,6 +5956,7 @@ void owl_display_destroy(owl_display *display) {
 
 	owl_xwayland_cleanup(display);
 	owl_pointer_constraints_cleanup(display);
+	owl_scale_cleanup(display);
 	owl_cursor_shape_cleanup(display);
 	owl_foreign_toplevel_cleanup(display);
 	owl_activation_cleanup(display);

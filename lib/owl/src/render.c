@@ -651,6 +651,7 @@ void owl_render_surface(
 	glUseProgram(shader_program);
 
 	int width, height;
+	owl_surface_get_size(surface, &width, &height);
 	float src_x = 0.0f, src_y = 0.0f;
 	float src_w = 1.0f, src_h = 1.0f;
 
@@ -770,6 +771,7 @@ static void owl_layer_surface_get_position(
     int out_w = output->width;
     int out_h = output->height;
     int surf_w, surf_h;
+    owl_surface_get_size(ls->surface, &surf_w, &surf_h);
 
     uint32_t both_horiz = OWL_ANCHOR_LEFT | OWL_ANCHOR_RIGHT;
     uint32_t both_vert = OWL_ANCHOR_TOP | OWL_ANCHOR_BOTTOM;
@@ -878,6 +880,8 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         fprintf(stderr, "owl: failed to make EGL context current\n");
         return;
     }
+
+    owl_update_surface_outputs(display);
 
     glViewport(0, 0, output->pixel_width, output->pixel_height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

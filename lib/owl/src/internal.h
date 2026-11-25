@@ -127,6 +127,8 @@ typedef struct owl_surface {
 	int32_t texture_height;
 	bool has_content;
 	owl_output *output;
+	float sent_scale;
+	struct wl_resource *fractional_scale_resource;
 	struct owl_dmabuf_buffer *held_dmabuf;
 	struct wl_list link;
 	owl_viewport *viewport;
@@ -517,6 +519,13 @@ void owl_render_cleanup(owl_display *display);
 void owl_render_frame(owl_display *display, owl_output *output);
 bool owl_pointer_focus_is_client(owl_display *display, struct wl_client *client);
 owl_surface *owl_surface_at(owl_display *display, double x, double y);
+
+void owl_scale_init(owl_display *display);
+void owl_scale_cleanup(owl_display *display);
+void owl_scale_output_removed(owl_display *display, owl_output *output);
+void owl_surface_get_size(owl_surface *surface, int *width, int *height);
+void owl_surface_set_output(owl_surface *surface, owl_output *output);
+void owl_update_surface_outputs(owl_display *display);
 void owl_pointer_constraints_init(owl_display *display);
 void owl_pointer_constraints_cleanup(owl_display *display);
 void owl_pointer_constraints_focus_changed(owl_display *display, owl_surface *surface);
