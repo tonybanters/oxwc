@@ -62,6 +62,8 @@ server_protocols = [
 ]
 
 client_protocols = [
+  'viewporter',
+  'fractional-scale-v1',
   'wlr-layer-shell-unstable-v1',
   'ext-workspace-v1',
   'wlr-foreign-toplevel-management-unstable-v1',

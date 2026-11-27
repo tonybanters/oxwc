@@ -18,6 +18,8 @@
 #include <wayland-client.h>
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-workspace-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 
 #define BTN_LEFT 0x110
@@ -41,6 +43,8 @@ typedef struct bar_output {
 	uint32_t registry_name;
 	struct wl_surface *surface;
 	struct zwlr_layer_surface_v1 *layer_surface;
+	struct wp_viewport *viewport;
+	struct wp_fractional_scale_v1 *fractional_scale;
 	double scale;
 	struct wl_buffer *buffer;
 	void *buffer_data;
@@ -85,6 +89,8 @@ struct bar {
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
 	struct zwlr_layer_shell_v1 *layer_shell;
+	struct wp_viewporter *viewporter;
+	struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
 	struct ext_workspace_manager_v1 *workspace_manager;
 	struct zwlr_foreign_toplevel_manager_v1 *toplevel_manager;
 	struct wl_seat *seat;
@@ -278,8 +284,22 @@ static void draw_output(bar_output *output) {
 	bar_config *cfg = &bar->config;
 
 	if (output->width <= 0 || output->height <= 0) return;
+	double scale = output->viewport && output->scale > 0 ? output->scale : 1.0;
+	int buffer_width = (int)(output->width * scale + 0.5);
+	int buffer_height = (int)(output->height * scale + 0.5);
+	if (!create_buffer(output, buffer_width, buffer_height)) return;
+
+	cairo_surface_t *cairo_surface = cairo_image_surface_create_for_data(
+		output->buffer_data, CAIRO_FORMAT_ARGB32,
+		buffer_width, buffer_height, buffer_width * 4);
+	cairo_t *cr = cairo_create(cairo_surface);
+	cairo_scale(cr, scale, scale);
+	PangoLayout *layout = pango_cairo_create_layout(cr);
+	pango_layout_set_font_description(layout, bar->font);
 
 	int H = output->height;
+	cairo_set_source_rgb(cr, cfg->scheme_normal.bg[0], cfg->scheme_normal.bg[1], cfg->scheme_normal.bg[2]);
+	cairo_paint(cr);
 
 	int x = 0;
 	int index = 0;
@@ -302,7 +322,16 @@ static void draw_output(bar_output *output) {
 		else if (occupied) scheme = &cfg->scheme_occupied;
 
 		int tw, th;
+		text_size(layout, workspace->name, &tw, &th);
 		int w = tw + 2 * TAG_PAD;
+
+		cairo_set_source_rgb(cr, scheme->bg[0], scheme->bg[1], scheme->bg[2]);
+		cairo_rectangle(cr, x, 0, w, H);
+		cairo_fill(cr);
+		cairo_set_source_rgb(cr, scheme->underline[0], scheme->underline[1], scheme->underline[2]);
+		cairo_rectangle(cr, x, H - UNDERLINE_H, w, UNDERLINE_H);
+		cairo_fill(cr);
+		draw_text(cr, layout, workspace->name, x + TAG_PAD, H, scheme->fg, 0);
 
 		if (output->tag_count < MAX_TAG_SLOTS) {
 			output->tags[output->tag_count++] = (tag_slot){ .x = x, .width = w, .handle = workspace->handle };
@@ -315,7 +344,9 @@ static void draw_output(bar_output *output) {
 	const char *symbol = output->has_state ? output->symbol : bar->layout_symbol;
 	if (symbol[0]) {
 		int tw, th;
+		text_size(layout, symbol, &tw, &th);
 		output->layout_width = tw + 2 * TAG_PAD;
+		draw_text(cr, layout, symbol, x + TAG_PAD, H, cfg->scheme_normal.fg, 0);
 		x += output->layout_width;
 	}
 
@@ -328,16 +359,36 @@ static void draw_output(bar_output *output) {
 			continue;
 		}
 		int tw, th;
+		text_size(layout, b->text, &tw, &th);
 		int w = tw + 2 * BAR_PAD;
 		right -= w;
 		b->x = right;
 		b->width = w;
+		if (b->underline) {
+			cairo_set_source_rgb(cr, b->color[0], b->color[1], b->color[2]);
+			cairo_rectangle(cr, right + BAR_PAD, H - UNDERLINE_H, tw, UNDERLINE_H);
+			cairo_fill(cr);
+		}
+		draw_text(cr, layout, b->text, right + BAR_PAD, H, b->color, 0);
 	}
 
 	const char *title = output->has_state ? output->title : active_title(bar);
 	int title_x = x + BAR_PAD;
 	int max_width = right - title_x - BAR_PAD;
+	if (title[0] && max_width > 20) {
+		draw_text(cr, layout, title, title_x, H, cfg->scheme_normal.fg, max_width);
+	}
+
+	g_object_unref(layout);
+	cairo_destroy(cr);
+	cairo_surface_flush(cairo_surface);
+	cairo_surface_destroy(cairo_surface);
+
+	if (output->viewport) {
+		wp_viewport_set_destination(output->viewport, output->width, output->height);
+	}
 	wl_surface_attach(output->surface, output->buffer, 0, 0);
+	wl_surface_damage_buffer(output->surface, 0, 0, buffer_width, buffer_height);
 	wl_surface_commit(output->surface);
 }
 
@@ -369,6 +420,37 @@ static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
 	.closed = layer_surface_closed,
 };
 
+static void fractional_scale_preferred(
+        void *data,
+        struct wp_fractional_scale_v1 *fractional_scale,
+        uint32_t scale
+    ) {
+	bar_output *output = data;
+	double wanted = scale / 120.0;
+	if (output->scale == wanted) return;
+	output->scale = wanted;
+	if (output->configured) draw_output(output);
+}
+
+static const struct wp_fractional_scale_v1_listener fractional_scale_listener = {
+	.preferred_scale = fractional_scale_preferred,
+};
+
+/**
+ * fractional scale + viewport so the bar isn't stretched on scaled monitors
+ */
+static void output_watch_scale(bar_output *output) {
+	bar *bar = output->bar;
+	if (!output->surface || output->viewport) return;
+	if (!bar->viewporter || !bar->fractional_scale_manager) return;
+
+	output->viewport = wp_viewporter_get_viewport(bar->viewporter, output->surface);
+	output->fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(
+		bar->fractional_scale_manager, output->surface);
+	wp_fractional_scale_v1_add_listener(output->fractional_scale,
+		&fractional_scale_listener, output);
+}
+
 static void output_create_bar(bar_output *output) {
 	bar *bar = output->bar;
 
@@ -389,10 +471,15 @@ static void output_create_bar(bar_output *output) {
 
 	output->height = height;
 	output->configured = false;
+	output_watch_scale(output);
 	wl_surface_commit(output->surface);
 }
 
 static void output_destroy_bar(bar_output *output) {
+	if (output->fractional_scale) wp_fractional_scale_v1_destroy(output->fractional_scale);
+	if (output->viewport) wp_viewport_destroy(output->viewport);
+	output->fractional_scale = NULL;
+	output->viewport = NULL;
 	if (output->layer_surface) zwlr_layer_surface_v1_destroy(output->layer_surface);
 	if (output->surface) wl_surface_destroy(output->surface);
 	if (output->buffer) wl_buffer_destroy(output->buffer);
@@ -1221,6 +1308,15 @@ static void registry_handle_global(
 		bar->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	} else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
 		bar->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
+	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+		bar->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+		bar_output *output;
+		wl_list_for_each(output, &bar->outputs, link) output_watch_scale(output);
+	} else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
+		bar->fractional_scale_manager = wl_registry_bind(registry, name,
+			&wp_fractional_scale_manager_v1_interface, 1);
+		bar_output *output;
+		wl_list_for_each(output, &bar->outputs, link) output_watch_scale(output);
 	} else if (strcmp(interface, ext_workspace_manager_v1_interface.name) == 0) {
 		bar->workspace_manager = wl_registry_bind(registry, name, &ext_workspace_manager_v1_interface, 1);
 		ext_workspace_manager_v1_add_listener(bar->workspace_manager, &workspace_manager_listener, bar);
@@ -1233,6 +1329,16 @@ static void registry_handle_global(
 			bar->pointer = wl_seat_get_pointer(bar->seat);
 			wl_pointer_add_listener(bar->pointer, &pointer_listener, bar);
 		}
+	} else if (strcmp(interface, wl_output_interface.name) == 0) {
+		bar_output *output = calloc(1, sizeof(bar_output));
+		if (!output) return;
+
+		output->bar = bar;
+		output->registry_name = name;
+		output->wl_output = wl_registry_bind(registry, name, &wl_output_interface, 4);
+		wl_output_add_listener(output->wl_output, &output_listener, output);
+		wl_list_insert(bar->outputs.prev, &output->link);
+		output_create_bar(output);
 	}
 }
 
