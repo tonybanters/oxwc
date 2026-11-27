@@ -1508,6 +1508,7 @@ static void on_output_connect(owl_display *display, owl_output *output, void *da
 
 static void on_output_disconnect(owl_display *display, owl_output *output, void *data) {
 	oxwc_server *server = data;
+	if (server->shutting_down) return;
 
 	for (int i = 0; i < server->output_count; i++) {
 		if (server->output_states[i].output == output) {
@@ -1708,6 +1709,7 @@ void server_run(oxwc_server *server, const char *startup_cmd) {
 }
 
 void server_cleanup(oxwc_server *server) {
+	server->shutting_down = true;
 	ipc_cleanup(server);
 	config_cleanup(server);
 	owl_display_destroy(server->display);

@@ -110,6 +110,7 @@ struct oxwc_ipc_client {
 };
 
 struct oxwc_server {
+	bool shutting_down;
 	owl_display *display;
 
 	oxwc_config config;
