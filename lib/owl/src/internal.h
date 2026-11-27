@@ -465,6 +465,7 @@ struct owl_display {
 	struct wl_list foreign_handles;
 
 	owl_xwayland *xwayland;
+	bool xwayland_unscaled;
 
 	struct udev_monitor *drm_monitor;
 	struct wl_event_source *drm_monitor_source;
@@ -715,6 +716,17 @@ void owl_xwayland_window_configure(
         int height
     );
 void owl_xwayland_window_close(owl_window *window);
+bool owl_xwayland_is_client(owl_display *display, struct wl_client *client);
+bool owl_xwayland_client_unscaled(owl_display *display, struct wl_client *client);
+void owl_xwayland_output_origin(
+        owl_display *display,
+        owl_output *output,
+        int *x,
+        int *y
+    );
+void owl_xwayland_outputs_changed(owl_display *display);
+void owl_outputs_resend_xwayland(owl_display *display);
+float owl_surface_unscaled_factor(owl_surface *surface);
 void owl_xwayland_window_set_fullscreen(owl_window *window, bool fullscreen);
 
 bool owl_session_init(owl_display *display);

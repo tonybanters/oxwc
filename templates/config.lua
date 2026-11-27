@@ -33,6 +33,8 @@ oxwc.set_warp_cursor(true)
 oxwc.set_warp_cursor_on_send(true)
 -- Moving the pointer into a window focuses it
 oxwc.set_focus_follows_mouse(true)
+-- X11 apps and games draw in real pixels on a scaled monitor instead of being stretched
+-- oxwc.set_xwayland_unscaled(true)
 oxwc.set_repeat_rate(35, 200)
 -- oxwc.set_cursor_theme("Adwaita", 24)
 oxwc.autostart({ "oxwc-bar" })

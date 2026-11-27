@@ -183,6 +183,7 @@ typedef struct {
 	bool warp_cursor;
 	bool warp_cursor_on_send;
 	bool focus_follows_mouse;
+	bool xwayland_unscaled;
 
 	oxwc_layout default_layout;
 	oxwc_layout tag_layouts[OXWC_MAX_TAGS];

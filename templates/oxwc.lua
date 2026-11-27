@@ -105,6 +105,10 @@ function oxwc.set_warp_cursor_on_send(enabled) end
 ---@param enabled boolean
 function oxwc.set_focus_follows_mouse(enabled) end
 
+---X11 apps draw in the monitor's real pixels on a scaled output, sharp but not enlarged. Default false
+---@param enabled boolean
+function oxwc.set_xwayland_unscaled(enabled) end
+
 ---Keyboard repeat
 ---@param rate integer Repeats per second
 ---@param delay integer Milliseconds before repeating starts

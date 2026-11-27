@@ -79,7 +79,151 @@ struct owl_xwayland {
 	xcb_atom_t atoms[ATOM_COUNT];
 	struct wl_list xwindows;
 	bool ready;
+	bool dpi_set;
 };
+
+bool owl_xwayland_is_client(owl_display *display, struct wl_client *client) {
+	owl_xwayland *xwayland = display->xwayland;
+	return xwayland && xwayland->client && xwayland->client == client;
+}
+
+bool owl_xwayland_client_unscaled(owl_display *display, struct wl_client *client) {
+	return display->xwayland_unscaled && owl_xwayland_is_client(display, client);
+}
+
+static int output_x11_x(owl_display *display, owl_output *output) {
+	int x = 0;
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *other = display->outputs[i];
+		if (other == output || other->x + other->width > output->x) continue;
+		int right = output_x11_x(display, other) + other->pixel_width;
+		if (right > x) x = right;
+	}
+	return x;
+}
+
+static int output_x11_y(owl_display *display, owl_output *output) {
+	int y = 0;
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *other = display->outputs[i];
+		if (other == output || other->y + other->height > output->y) continue;
+		int bottom = output_x11_y(display, other) + other->pixel_height;
+		if (bottom > y) y = bottom;
+	}
+	return y;
+}
+
+/**
+ * where a monitor sits in x11 space. unscaled they are their real pixel size,
+ * so each one is packed against whatever is left of and above it
+ */
+void owl_xwayland_output_origin(
+        owl_display *display,
+        owl_output *output,
+        int *x,
+        int *y
+    ) {
+	*x = output_x11_x(display, output);
+	*y = output_x11_y(display, output);
+}
+
+static owl_output *output_for_layout_rect(
+        owl_display *display,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+	owl_output *output = owl_output_at(display, x + width / 2, y + height / 2);
+	if (output) return output;
+
+	for (int i = 0; i < display->output_count; i++) {
+		output = display->outputs[i];
+		if (x < output->x + output->width && x + width > output->x &&
+		    y < output->y + output->height && y + height > output->y) {
+			return output;
+		}
+	}
+	return display->output_count > 0 ? display->outputs[0] : NULL;
+}
+
+static owl_output *output_for_x11_rect(
+        owl_display *display,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+	int center_x = x + width / 2;
+	int center_y = y + height / 2;
+	owl_output *nearest = NULL;
+	long nearest_distance = 0;
+
+	for (int i = 0; i < display->output_count; i++) {
+		owl_output *output = display->outputs[i];
+		int origin_x, origin_y;
+		owl_xwayland_output_origin(display, output, &origin_x, &origin_y);
+
+		long dx = 0;
+		long dy = 0;
+		if (center_x < origin_x) dx = origin_x - center_x;
+		if (center_x >= origin_x + output->pixel_width) dx = center_x - (origin_x + output->pixel_width - 1);
+		if (center_y < origin_y) dy = origin_y - center_y;
+		if (center_y >= origin_y + output->pixel_height) dy = center_y - (origin_y + output->pixel_height - 1);
+
+		long distance = dx * dx + dy * dy;
+		if (!nearest || distance < nearest_distance) {
+			nearest = output;
+			nearest_distance = distance;
+		}
+	}
+	return nearest;
+}
+
+/**
+ * layout rect to x11 rect, only differs when xwayland is unscaled
+ */
+static owl_output *layout_to_x11(
+        owl_display *display,
+        int *x,
+        int *y,
+        int *width,
+        int *height
+    ) {
+	if (!display->xwayland_unscaled) return NULL;
+
+	owl_output *output = output_for_layout_rect(display, *x, *y, *width, *height);
+	if (!output) return NULL;
+
+	int origin_x, origin_y;
+	owl_xwayland_output_origin(display, output, &origin_x, &origin_y);
+	*x = origin_x + (int)lroundf((*x - output->x) * output->scale);
+	*y = origin_y + (int)lroundf((*y - output->y) * output->scale);
+	*width = (int)lroundf(*width * output->scale);
+	*height = (int)lroundf(*height * output->scale);
+	return output;
+}
+
+static owl_output *x11_to_layout(
+        owl_display *display,
+        int *x,
+        int *y,
+        int *width,
+        int *height
+    ) {
+	if (!display->xwayland_unscaled) return NULL;
+
+	owl_output *output = output_for_x11_rect(display, *x, *y, *width, *height);
+	if (!output) return NULL;
+
+	int origin_x, origin_y;
+	owl_xwayland_output_origin(display, output, &origin_x, &origin_y);
+	*x = output->x + (int)lroundf((*x - origin_x) / output->scale);
+	*y = output->y + (int)lroundf((*y - origin_y) / output->scale);
+	*width = (int)lroundf(*width / output->scale);
+	*height = (int)lroundf(*height / output->scale);
+	return output;
+}
 
 static owl_xwindow *xwindow_find(owl_xwayland *xwayland, uint32_t id) {
 	owl_xwindow *xwindow;
@@ -239,6 +383,9 @@ static void xwindow_pair(owl_xwayland *xwayland, owl_xwindow *xwindow, owl_surfa
 	window->y = xwindow->y;
 	window->width = xwindow->width;
 	window->height = xwindow->height;
+	owl_output *output = x11_to_layout(display, &window->x, &window->y,
+		&window->width, &window->height);
+	if (output) owl_surface_set_output(surface, output);
 
 	wl_list_insert(&display->windows, &window->link);
 	display->window_count++;
@@ -382,14 +529,21 @@ void owl_xwayland_window_configure(
 
 	owl_xwindow *xwindow = xwindow_find(xwayland, window->x11_id);
 	if (!xwindow) return;
-	int new_width = width > 0 ? width : xwindow->width;
-	int new_height = height > 0 ? height : xwindow->height;
-	if (!rect_on_any_output(window->display, x, y, new_width, new_height)) return;
+
+	owl_display *display = window->display;
+	bool keep_width = width <= 0;
+	bool keep_height = height <= 0;
+	if (keep_width) width = display->xwayland_unscaled ? window->width : xwindow->width;
+	if (keep_height) height = display->xwayland_unscaled ? window->height : xwindow->height;
+	if (!rect_on_any_output(display, x, y, width, height)) return;
+
+	owl_output *output = layout_to_x11(display, &x, &y, &width, &height);
+	if (output && window->surface) owl_surface_set_output(window->surface, output);
 
 	xwindow->x = x;
 	xwindow->y = y;
-	xwindow->width = new_width;
-	xwindow->height = new_height;
+	if (!keep_width || output) xwindow->width = width;
+	if (!keep_height || output) xwindow->height = height;
 
 	uint32_t values[4] = {
 		(uint32_t)xwindow->x, (uint32_t)xwindow->y,
@@ -423,6 +577,90 @@ void owl_xwayland_window_close(owl_window *window) {
 		xcb_kill_client(xwayland->xcb, xwindow->id);
 	}
 	xcb_flush(xwayland->xcb);
+}
+
+/**
+ * sets Xft.dpi on the root window from the biggest scale, x11 only has one dpi.
+ * other resources are kept
+ */
+static void xwm_update_dpi(owl_xwayland *xwayland) {
+	owl_display *display = xwayland->display;
+
+	float scale = 1.0f;
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i]->scale > scale) scale = display->outputs[i]->scale;
+	}
+	bool wanted = display->xwayland_unscaled && scale > 1.0f;
+	if (!wanted && !xwayland->dpi_set) return;
+
+	xcb_get_property_cookie_t cookie = xcb_get_property(xwayland->xcb, 0, xwayland->root,
+		XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, 0, 1 << 20);
+	xcb_get_property_reply_t *reply = xcb_get_property_reply(xwayland->xcb, cookie, NULL);
+	if (reply && reply->bytes_after > 0) {
+		free(reply);
+		return;
+	}
+
+	const char *old = reply ? xcb_get_property_value(reply) : "";
+	int old_length = reply ? xcb_get_property_value_length(reply) : 0;
+	char *resources = malloc((size_t)old_length + 64);
+	if (!resources) {
+		free(reply);
+		return;
+	}
+
+	int length = 0;
+	int line_start = 0;
+	for (int i = 0; i <= old_length; i++) {
+		if (i < old_length && old[i] != '\n') continue;
+		int line_length = i - line_start;
+		if (line_length > 0 && strncmp(old + line_start, "Xft.dpi:", 8) != 0) {
+			memcpy(resources + length, old + line_start, line_length);
+			length += line_length;
+			resources[length++] = '\n';
+		}
+		line_start = i + 1;
+	}
+	if (wanted) {
+		length += snprintf(resources + length, 64, "Xft.dpi:\t%d\n",
+			(int)lroundf(96.0f * scale));
+	}
+
+	xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwayland->root,
+		XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, 8, length, resources);
+	xwayland->dpi_set = wanted;
+
+	free(resources);
+	free(reply);
+}
+
+void owl_xwayland_outputs_changed(owl_display *display) {
+	owl_xwayland *xwayland = display->xwayland;
+	if (!xwayland || !xwayland->ready || !xwayland->xcb) return;
+
+	owl_xwindow *xwindow;
+	wl_list_for_each(xwindow, &xwayland->xwindows, link) {
+		owl_window *window = xwindow->window;
+		if (!window || !window->mapped || window->override_redirect) continue;
+		owl_xwayland_window_configure(window, window->x, window->y,
+			window->width, window->height);
+	}
+
+	xwm_update_dpi(xwayland);
+	xcb_flush(xwayland->xcb);
+}
+
+void owl_display_set_xwayland_unscaled(owl_display *display, bool unscaled) {
+	if (!display || display->xwayland_unscaled == unscaled) return;
+
+	display->xwayland_unscaled = unscaled;
+	owl_surface *surface;
+	wl_list_for_each(surface, &display->surfaces, link) {
+		surface->sent_scale = 0.0f;
+	}
+	owl_update_surface_outputs(display);
+	owl_outputs_resend_xwayland(display);
+	owl_display_request_frame(display);
 }
 
 static void handle_create_notify(owl_xwayland *xwayland, xcb_create_notify_event_t *event) {
@@ -552,6 +790,9 @@ static void handle_configure_notify(owl_xwayland *xwayland, xcb_configure_notify
 		window->y = event->y;
 		window->width = event->width;
 		window->height = event->height;
+		owl_output *output = x11_to_layout(xwayland->display, &window->x, &window->y,
+			&window->width, &window->height);
+		if (output && window->surface) owl_surface_set_output(window->surface, output);
 		owl_display_request_frame(xwayland->display);
 	}
 }
@@ -727,6 +968,7 @@ static bool xwm_start(owl_xwayland *xwayland) {
 		handle_xcb_event, xwayland);
 
 	xwayland->ready = true;
+	xwm_update_dpi(xwayland);
 	xcb_flush(xwayland->xcb);
 	fprintf(stderr, "owl: xwayland ready on %s\n", xwayland->display_name);
 	return true;

@@ -716,9 +716,11 @@ owl_surface *owl_surface_tree_at(
 	int width = 0;
 	int height = 0;
 	if (surface->has_content) owl_surface_get_size(surface, &width, &height);
+
+	float unscaled = owl_surface_unscaled_factor(surface);
 	if (surface->has_content &&
 	    x >= 0 && y >= 0 && x < width && y < height &&
-	    owl_surface_accepts_input(surface, x, y)) {
+	    owl_surface_accepts_input(surface, x * unscaled, y * unscaled)) {
 		*local_x = x;
 		*local_y = y;
 		return surface;
@@ -3103,23 +3105,68 @@ static void output_resource_destroy_handler(struct wl_resource *resource) {
 
 static void wl_output_send_state(owl_output *output, struct wl_resource *resource) {
 	uint32_t version = wl_resource_get_version(resource);
+	int x = output->x;
+	int y = output->y;
+	int32_t scale = (int32_t)ceilf(output->scale);
+	if (owl_xwayland_client_unscaled(output->display, wl_resource_get_client(resource))) {
+		owl_xwayland_output_origin(output->display, output, &x, &y);
+		scale = 1;
+	}
 
-	wl_output_send_geometry(resource, output->x, output->y, 0, 0,
+	wl_output_send_geometry(resource, x, y, 0, 0,
 		WL_OUTPUT_SUBPIXEL_UNKNOWN, "owl", output->name, WL_OUTPUT_TRANSFORM_NORMAL);
 	wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
 		output->pixel_width, output->pixel_height,
 		((drmModeModeInfo *)output->drm_mode)->vrefresh * 1000);
 	if (version >= 2) {
-		wl_output_send_scale(resource, (int32_t)ceilf(output->scale));
+		wl_output_send_scale(resource, scale);
 		wl_output_send_done(resource);
 	}
 }
 
 static void xdg_output_send_state(owl_output *output, struct wl_resource *xdg_output) {
+	int x = output->x;
+	int y = output->y;
+	int width = output->width;
+	int height = output->height;
+	if (owl_xwayland_client_unscaled(output->display, wl_resource_get_client(xdg_output))) {
+		owl_xwayland_output_origin(output->display, output, &x, &y);
+		width = output->pixel_width;
+		height = output->pixel_height;
+	}
 
-	zxdg_output_v1_send_logical_position(xdg_output, output->x, output->y);
-	zxdg_output_v1_send_logical_size(xdg_output, output->width, output->height);
+	zxdg_output_v1_send_logical_position(xdg_output, x, y);
+	zxdg_output_v1_send_logical_size(xdg_output, width, height);
 	if (wl_resource_get_version(xdg_output) < 3) zxdg_output_v1_send_done(xdg_output);
+}
+
+static bool output_is_connected(owl_display *display, owl_output *output) {
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i] == output) return true;
+	}
+	return false;
+}
+
+/**
+ * a change to one monitor can move the others in x11 space, so xwayland gets
+ * all of them again
+ */
+void owl_outputs_resend_xwayland(owl_display *display) {
+	if (!display->xwayland) return;
+
+	struct wl_resource *resource;
+	wl_resource_for_each(resource, &display->xdg_output_resources) {
+		owl_output *output = wl_resource_get_user_data(resource);
+		if (!owl_xwayland_is_client(display, wl_resource_get_client(resource))) continue;
+		if (output_is_connected(display, output)) xdg_output_send_state(output, resource);
+	}
+	wl_resource_for_each(resource, &display->output_resources) {
+		owl_output *output = wl_resource_get_user_data(resource);
+		if (!owl_xwayland_is_client(display, wl_resource_get_client(resource))) continue;
+		if (output_is_connected(display, output)) wl_output_send_state(output, resource);
+	}
+
+	owl_xwayland_outputs_changed(display);
 }
 
 static void wl_output_bind(
@@ -3367,6 +3414,7 @@ static void setup_connector(
 		if (output) {
 			display->outputs[display->output_count++] = output;
 			owl_invoke_output_callback(display, OWL_OUTPUT_EVENT_CONNECT, output);
+			if (display->xwayland_unscaled) owl_outputs_resend_xwayland(display);
 		}
 	}
 
@@ -3405,6 +3453,7 @@ static void remove_output(owl_display *display, int index) {
 	}
 	display->output_count--;
 	display->outputs[display->output_count] = NULL;
+	if (display->xwayland_unscaled) owl_outputs_resend_xwayland(display);
 }
 
 /**
@@ -3616,6 +3665,7 @@ static void output_changed(owl_output *output, bool resized) {
 	}
 
 	owl_update_surface_outputs(display);
+	if (display->xwayland_unscaled) owl_outputs_resend_xwayland(display);
 	owl_display_request_frame(display);
 }
 

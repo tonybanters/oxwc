@@ -366,5 +366,6 @@ owl_surface *owl_get_lock_surface(owl_display *display, int index);
 void owl_window_set_block_out_from(owl_window *window, owl_block_out_from mode);
 
 const char *owl_display_get_x11_display(owl_display *display);
+void owl_display_set_xwayland_unscaled(owl_display *display, bool unscaled);
 
 #endif

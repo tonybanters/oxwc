@@ -540,6 +540,11 @@ static int l_set_focus_follows_mouse(lua_State *L) {
 	return 0;
 }
 
+static int l_set_xwayland_unscaled(lua_State *L) {
+	cfg(L)->xwayland_unscaled = lua_toboolean(L, 1);
+	return 0;
+}
+
 static int l_set_repeat_rate(lua_State *L) {
 	oxwc_config *config = cfg(L);
 	config->repeat_rate = (int)luaL_checkinteger(L, 1);
@@ -960,6 +965,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_warp_cursor", l_set_warp_cursor},
 	{"set_warp_cursor_on_send", l_set_warp_cursor_on_send},
 	{"set_focus_follows_mouse", l_set_focus_follows_mouse},
+	{"set_xwayland_unscaled", l_set_xwayland_unscaled},
 	{"set_repeat_rate", l_set_repeat_rate},
 	{"set_cursor_theme", l_set_cursor_theme},
 	{"autostart", l_autostart},

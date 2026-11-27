@@ -13,6 +13,22 @@ static owl_output *fallback_output(owl_display *display) {
 }
 
 /**
+ * how many times bigger an unscaled x11 surface is than its spot in the layout.
+ * 1 for everything else, x11 cursors included
+ */
+float owl_surface_unscaled_factor(owl_surface *surface) {
+	owl_display *display = surface->display;
+	if (!display->xwayland_unscaled || !surface->resource) return 1.0f;
+	if (surface == display->cursor_surface) return 1.0f;
+	if (!owl_xwayland_client_unscaled(display, wl_resource_get_client(surface->resource))) {
+		return 1.0f;
+	}
+
+	owl_output *output = surface->output ? surface->output : fallback_output(display);
+	return output && output->scale > 0.0f ? output->scale : 1.0f;
+}
+
+/**
  * size in layout units. a viewport wins, otherwise the buffer divided by its scale
  */
 void owl_surface_get_size(owl_surface *surface, int *width, int *height) {
@@ -28,6 +44,12 @@ void owl_surface_get_size(owl_surface *surface, int *width, int *height) {
 	} else {
 		*width = surface->texture_width / scale;
 		*height = surface->texture_height / scale;
+	}
+
+	float unscaled = owl_surface_unscaled_factor(surface);
+	if (unscaled != 1.0f) {
+		*width = (int)lroundf(*width / unscaled);
+		*height = (int)lroundf(*height / unscaled);
 	}
 }
 
@@ -67,9 +89,11 @@ void owl_surface_set_output(owl_surface *surface, owl_output *output) {
 		surface->output = output;
 		surface->sent_scale = 0.0f;
 	}
-	if (surface->sent_scale != output->scale) {
-		surface->sent_scale = output->scale;
-		surface_send_scale(surface, output->scale);
+	struct wl_client *client = wl_resource_get_client(surface->resource);
+	float scale = owl_xwayland_client_unscaled(surface->display, client) ? 1.0f : output->scale;
+	if (surface->sent_scale != scale) {
+		surface->sent_scale = scale;
+		surface_send_scale(surface, scale);
 	}
 
 	owl_surface *child;

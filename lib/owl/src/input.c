@@ -1182,6 +1182,9 @@ void owl_seat_set_pointer_focus(
 
     if (surface) {
         struct wl_client *new_client = wl_resource_get_client(surface->resource);
+        float unscaled = owl_surface_unscaled_factor(surface);
+        x *= unscaled;
+        y *= unscaled;
         owl_pointer *pointer;
         wl_list_for_each(pointer, &display->pointers, link) {
             if (wl_resource_get_client(pointer->resource) == new_client) {
@@ -1242,6 +1245,9 @@ void owl_seat_send_pointer_motion(owl_display *display, double x, double y) {
 
     struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
     uint32_t time = get_time_ms();
+    float unscaled = owl_surface_unscaled_factor(display->pointer_focus);
+    x *= unscaled;
+    y *= unscaled;
 
     owl_pointer *pointer;
     wl_list_for_each(pointer, &display->pointers, link) {

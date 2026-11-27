@@ -1596,6 +1596,7 @@ static void apply_device_config(oxwc_server *server) {
 		setenv("XCURSOR_SIZE", size, 1);
 	}
 	owl_set_cursor_theme(server->display, server->config.cursor_theme, server->config.cursor_size);
+	owl_display_set_xwayland_unscaled(server->display, server->config.xwayland_unscaled);
 }
 
 void server_apply_config(oxwc_server *server) {
