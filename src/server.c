@@ -1477,6 +1477,8 @@ static void apply_output_config(oxwc_server *server, owl_output *output) {
 		}
 	}
 
+	owl_output_set_scale(output, cfg->scale);
+
 	if (cfg->position_set) {
 		owl_output_set_position(output, cfg->x, cfg->y);
 	}
