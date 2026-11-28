@@ -717,6 +717,10 @@ static void handle_map_notify(owl_xwayland *xwayland, xcb_map_notify_event_t *ev
 	xwindow_try_map(xwayland, xwindow);
 }
 
+/**
+ * icccm 4.1.4, WM_STATE has to go to withdrawn here. wine waits for it before
+ * mapping the window again
+ */
 static void handle_unmap_notify(owl_xwayland *xwayland, xcb_unmap_notify_event_t *event) {
 	owl_xwindow *xwindow = xwindow_find(xwayland, event->window);
 	if (!xwindow) return;
@@ -724,6 +728,13 @@ static void handle_unmap_notify(owl_xwayland *xwayland, xcb_unmap_notify_event_t
 	xwindow->x_mapped = false;
 	xwindow->surface_id = 0;
 	xwindow_remove_owl_window(xwayland, xwindow);
+
+	if (!xwindow->override_redirect) {
+		uint32_t state[2] = { 0, XCB_WINDOW_NONE };
+		xcb_change_property(xwayland->xcb, XCB_PROP_MODE_REPLACE, xwindow->id,
+		                    xwayland->atoms[ATOM_WM_STATE], xwayland->atoms[ATOM_WM_STATE],
+		                    32, 2, state);
+	}
 }
 
 static void handle_configure_request(owl_xwayland *xwayland, xcb_configure_request_event_t *event) {
