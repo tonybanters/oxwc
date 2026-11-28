@@ -1,7 +1,7 @@
 #+AUTHOR: Tony
 #+STARTUP: overview
 
-* oxwc
+* oxwc: oxwm for wayland, independent of wlroots
 
 minimal, but functional wayland compositor written in C and configured in lua. it is oxwm for Wayland: the =config.lua= API is the same, so an oxwm config carries over with a find and replace. no wlroots, just a simple open wayland library implementation.
 
