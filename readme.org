@@ -32,10 +32,12 @@ The build is a meson.build driven by [[https://muon.build][muon]] and [[https://
 #+begin_src sh
 git clone https://github.com/tonybanters/oxwc
 cd oxwc
-muon setup -Dmuon.pkgconfig=exec build
+muon setup build
 samu -C build
 ./build/oxwc
 #+end_src
+
+if muon can't find any dependencies it was built without libpkgconf, use =muon setup -Dmuon.pkgconfig=exec build= instead.
 
 meson and ninja read the same file if that is what your distro ships:
 #+begin_src sh
