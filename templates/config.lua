@@ -59,6 +59,7 @@ oxwc.gaps.set_smart(false)
 -- Input
 oxwc.input.keyboard({ layout = "us", variant = "", options = "" })
 oxwc.input.touchpad({ tap = true, natural_scroll = false, accel_profile = "adaptive" })
+-- oxwc.input.mouse({ scroll_factor = 1.5 })
 
 -- Window rules: match on app_id (class works too) or title
 oxwc.rule.add({ app_id = "pavucontrol", floating = true })

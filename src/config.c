@@ -203,6 +203,8 @@ static void config_set_defaults(oxwc_config *config) {
 	config->floating_position = OXWC_FLOAT_CENTER;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
+	config->scroll_factor = 1.0f;
+	config->touchpad_scroll_factor = 1.0f;
 	config->warp_cursor = true;
 	config->warp_cursor_on_send = true;
 	config->focus_follows_mouse = true;
@@ -665,8 +667,17 @@ static int l_input_touchpad(lua_State *L) {
 	oxwc_config *config = cfg(L);
 	config->tap_to_click = opt_field_bool(L, 1, "tap", config->tap_to_click);
 	config->natural_scroll = opt_field_bool(L, 1, "natural_scroll", config->natural_scroll);
+	config->touchpad_scroll_factor = (float)opt_field_number(L, 1, "scroll_factor",
+		config->touchpad_scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
 	if (s) set_string(&config->accel_profile, s);
+	return 0;
+}
+
+static int l_input_mouse(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	oxwc_config *config = cfg(L);
+	config->scroll_factor = (float)opt_field_number(L, 1, "scroll_factor", config->scroll_factor);
 	return 0;
 }
 
@@ -1040,6 +1051,7 @@ static const luaL_Reg gaps_funcs[] = {
 static const luaL_Reg input_funcs[] = {
 	{"keyboard", l_input_keyboard},
 	{"touchpad", l_input_touchpad},
+	{"mouse", l_input_mouse},
 	{NULL, NULL},
 };
 

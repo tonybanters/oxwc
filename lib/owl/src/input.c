@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <errno.h>
+#include <math.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
@@ -46,7 +47,7 @@ static uint32_t get_time_ms(void) {
     return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
-void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value);
+void owl_seat_send_pointer_scroll(owl_display *display, const owl_scroll *scroll);
 
 static int open_restricted(const char *path, int flags, void *user_data) {
     owl_display *display = user_data;
@@ -519,15 +520,25 @@ static void handle_gesture_swipe(
     owl_invoke_gesture_callback(display, type, &gesture);
 }
 
-static void handle_pointer_axis(owl_display *display, struct libinput_event_pointer *event) {
-    if (libinput_event_pointer_has_axis(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL)) {
-        double value = libinput_event_pointer_get_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
-        owl_seat_send_pointer_axis(display, WL_POINTER_AXIS_VERTICAL_SCROLL, value);
+static void handle_pointer_scroll(
+        owl_display *display,
+        struct libinput_event_pointer *event,
+        uint32_t source
+    ) {
+    static const enum libinput_pointer_axis axes[2] = {
+        LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL,
+        LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL,
+    };
+    owl_scroll scroll = { .source = source };
+    for (int axis = 0; axis < 2; axis++) {
+        if (!libinput_event_pointer_has_axis(event, axes[axis])) continue;
+        scroll.has[axis] = true;
+        scroll.value[axis] = libinput_event_pointer_get_scroll_value(event, axes[axis]);
+        if (source == WL_POINTER_AXIS_SOURCE_WHEEL) {
+            scroll.v120[axis] = (int32_t)libinput_event_pointer_get_scroll_value_v120(event, axes[axis]);
+        }
     }
-    if (libinput_event_pointer_has_axis(event, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL)) {
-        double value = libinput_event_pointer_get_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL);
-        owl_seat_send_pointer_axis(display, WL_POINTER_AXIS_HORIZONTAL_SCROLL, value);
-    }
+    owl_seat_send_pointer_scroll(display, &scroll);
 }
 
 static int handle_inject_command(int fd, uint32_t mask, void *data) {
@@ -540,7 +551,7 @@ static int handle_inject_command(int fd, uint32_t mask, void *data) {
 
     char *line = strtok(buffer, "\n");
     while (line) {
-        int x, y, button, state;
+        int x, y, button, state, v120;
         if (sscanf(line, "motion %d %d", &x, &y) == 2) {
             display->pointer_x = x;
             display->pointer_y = y;
@@ -548,6 +559,14 @@ static int handle_inject_command(int fd, uint32_t mask, void *data) {
         } else if (sscanf(line, "button %d %d", &button, &state) == 2) {
             pointer_button(display, button,
                 state ? LIBINPUT_BUTTON_STATE_PRESSED : LIBINPUT_BUTTON_STATE_RELEASED);
+        } else if (sscanf(line, "scroll %d", &v120) == 1) {
+            owl_scroll scroll = {
+                .source = WL_POINTER_AXIS_SOURCE_WHEEL,
+                .has = { true },
+                .value = { v120 / 8.0 },
+                .v120 = { v120 },
+            };
+            owl_seat_send_pointer_scroll(display, &scroll);
         }
         line = strtok(NULL, "\n");
     }
@@ -584,8 +603,17 @@ static int handle_libinput_event(int fd, uint32_t mask, void *data) {
             case LIBINPUT_EVENT_POINTER_BUTTON:
                 handle_pointer_button(display, libinput_event_get_pointer_event(event));
                 break;
-            case LIBINPUT_EVENT_POINTER_AXIS:
-                handle_pointer_axis(display, libinput_event_get_pointer_event(event));
+            case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL:
+                handle_pointer_scroll(display, libinput_event_get_pointer_event(event),
+                                      WL_POINTER_AXIS_SOURCE_WHEEL);
+                break;
+            case LIBINPUT_EVENT_POINTER_SCROLL_FINGER:
+                handle_pointer_scroll(display, libinput_event_get_pointer_event(event),
+                                      WL_POINTER_AXIS_SOURCE_FINGER);
+                break;
+            case LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS:
+                handle_pointer_scroll(display, libinput_event_get_pointer_event(event),
+                                      WL_POINTER_AXIS_SOURCE_CONTINUOUS);
                 break;
             case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
                 handle_gesture_swipe(display, libinput_event_get_gesture_event(event), OWL_GESTURE_SWIPE_BEGIN);
@@ -1050,7 +1078,7 @@ static void seat_bind(
     ) {
     owl_display *display = data;
 
-    uint32_t bound_version = version < 7 ? version : 7;
+    uint32_t bound_version = version < 8 ? version : 8;
     struct wl_resource *resource = wl_resource_create(client, &wl_seat_interface, bound_version, id);
     if (!resource) {
         wl_client_post_no_memory(client);
@@ -1071,7 +1099,7 @@ void owl_seat_init(owl_display *display) {
     wl_list_init(&display->pointers);
 
     display->seat_global = wl_global_create(display->wayland_display,
-        &wl_seat_interface, 7, display, seat_bind);
+        &wl_seat_interface, 8, display, seat_bind);
 
     if (!display->seat_global) {
         fprintf(stderr, "owl: failed to create wl_seat global\n");
@@ -1279,9 +1307,31 @@ void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_
     }
 }
 
-void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value) {
+/**
+ * wheels also send their notches, value120 or whole steps for clients older
+ * than seat v8. without them gtk and firefox scroll a wheel like a touchpad
+ */
+void owl_seat_send_pointer_scroll(owl_display *display, const owl_scroll *scroll) {
     if (!display->pointer_focus) {
         return;
+    }
+
+    bool wheel = scroll->source == WL_POINTER_AXIS_SOURCE_WHEEL;
+    bool finger = scroll->source == WL_POINTER_AXIS_SOURCE_FINGER;
+    float factor = finger ? display->touchpad_scroll_factor : display->scroll_factor;
+    if (factor <= 0.0f) factor = 1.0f;
+
+    double value[2] = { 0 };
+    int32_t v120[2] = { 0 };
+    int32_t steps[2] = { 0 };
+    for (int axis = 0; axis < 2; axis++) {
+        if (!scroll->has[axis]) continue;
+        value[axis] = scroll->value[axis] * factor;
+        if (!wheel) continue;
+        v120[axis] = (int32_t)lround(scroll->v120[axis] * factor);
+        display->scroll_accumulated[axis] += v120[axis];
+        steps[axis] = display->scroll_accumulated[axis] / 120;
+        display->scroll_accumulated[axis] -= steps[axis] * 120;
     }
 
     struct wl_client *client = wl_resource_get_client(display->pointer_focus->resource);
@@ -1289,11 +1339,30 @@ void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double valu
 
     owl_pointer *pointer;
     wl_list_for_each(pointer, &display->pointers, link) {
-        if (wl_resource_get_client(pointer->resource) == client) {
-            wl_pointer_send_axis(pointer->resource, time, axis, wl_fixed_from_double(value));
-            if (wl_resource_get_version(pointer->resource) >= 5)
-                wl_pointer_send_frame(pointer->resource);
+        if (wl_resource_get_client(pointer->resource) != client) continue;
+
+        uint32_t version = wl_resource_get_version(pointer->resource);
+        if (version >= 5) wl_pointer_send_axis_source(pointer->resource, scroll->source);
+        for (uint32_t axis = 0; axis < 2; axis++) {
+            if (!scroll->has[axis]) continue;
+            if (value[axis] == 0.0) {
+                if (finger && version >= 5) wl_pointer_send_axis_stop(pointer->resource, time, axis);
+                continue;
+            }
+            if (version >= 8) {
+                if (v120[axis]) wl_pointer_send_axis_value120(pointer->resource, axis, v120[axis]);
+            } else if (version >= 5) {
+                if (steps[axis]) wl_pointer_send_axis_discrete(pointer->resource, axis, steps[axis]);
+            }
+            wl_pointer_send_axis(pointer->resource, time, axis, wl_fixed_from_double(value[axis]));
         }
+        if (version >= 5) wl_pointer_send_frame(pointer->resource);
     }
+}
+
+void owl_set_scroll_factor(owl_display *display, float mouse, float touchpad) {
+    if (!display) return;
+    display->scroll_factor = mouse;
+    display->touchpad_scroll_factor = touchpad;
 }
 

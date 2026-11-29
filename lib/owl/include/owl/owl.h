@@ -356,6 +356,7 @@ void owl_set_touchpad_config(
         bool natural_scroll,
         const char *accel_profile
     );
+void owl_set_scroll_factor(owl_display *display, float mouse, float touchpad);
 
 void owl_set_cursor_theme(owl_display *display, const char *theme, int size);
 

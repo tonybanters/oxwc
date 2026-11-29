@@ -24,6 +24,13 @@ typedef enum owl_buffer_type {
 
 typedef struct owl_session owl_session;
 
+typedef struct owl_scroll {
+	uint32_t source;
+	bool has[2];
+	double value[2];
+	int32_t v120[2];
+} owl_scroll;
+
 typedef struct owl_drm_format {
 	uint32_t format;
 	uint64_t *modifiers;
@@ -379,6 +386,9 @@ struct owl_display {
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
+	float scroll_factor;
+	float touchpad_scroll_factor;
+	int32_t scroll_accumulated[2];
 
 	owl_output *outputs[OWL_MAX_OUTPUTS];
 	int output_count;
@@ -579,7 +589,7 @@ void owl_seat_send_key(owl_display *display, uint32_t key, uint32_t state);
 void owl_seat_send_modifiers(owl_display *display);
 void owl_seat_send_pointer_motion(owl_display *display, double x, double y);
 void owl_seat_send_pointer_button(owl_display *display, uint32_t button, uint32_t state);
-void owl_seat_send_pointer_axis(owl_display *display, uint32_t axis, double value);
+void owl_seat_send_pointer_scroll(owl_display *display, const owl_scroll *scroll);
 
 void owl_popup_get_position(owl_popup *popup, int *x, int *y);
 owl_window *owl_popup_root_window(owl_popup *popup);

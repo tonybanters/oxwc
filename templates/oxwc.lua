@@ -306,8 +306,12 @@ oxwc.input = {}
 function oxwc.input.keyboard(options) end
 
 ---Touchpad settings
----@param options {tap: boolean?, natural_scroll: boolean?, accel_profile: ("adaptive"|"flat")?}
+---@param options {tap: boolean?, natural_scroll: boolean?, accel_profile: ("adaptive"|"flat")?, scroll_factor: number?}
 function oxwc.input.touchpad(options) end
+
+---Mouse settings
+---@param options {scroll_factor: number?} scroll_factor multiplies wheel scrolling, 1 is the default
+function oxwc.input.mouse(options) end
 
 ---@class oxwc.rule
 oxwc.rule = {}

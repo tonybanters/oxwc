@@ -199,6 +199,8 @@ typedef struct {
 	bool tap_to_click;
 	bool natural_scroll;
 	char *accel_profile;
+	float scroll_factor;
+	float touchpad_scroll_factor;
 	char *cursor_theme;
 	int cursor_size;
 
