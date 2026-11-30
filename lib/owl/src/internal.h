@@ -438,7 +438,6 @@ struct owl_display {
 	gesture_callback_entry gesture_callbacks[3][OWL_MAX_CALLBACKS];
 	int gesture_callback_count[3];
 
-	struct wl_event_source *drm_event_source;
 	struct wl_event_source *libinput_event_source;
 	struct wl_event_source *signal_sources[2];
 	struct wl_event_source *headless_input_source;

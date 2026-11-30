@@ -163,6 +163,7 @@ typedef struct owl_output {
 	struct gbm_bo *current_bo;
 	struct gbm_bo *next_bo;
 	bool page_flip_pending;
+	bool frame_requested;
 	bool powered_off;
 	struct wl_global *wl_output_global;
 } owl_output;

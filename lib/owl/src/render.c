@@ -869,9 +869,16 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         return;
     }
 
-    if (output->page_flip_pending || output->powered_off) {
+    if (output->powered_off) {
         return;
     }
+
+    if (output->page_flip_pending) {
+        output->frame_requested = true;
+        return;
+    }
+
+    output->frame_requested = false;
 
     display->current_render_target = OWL_RENDER_TARGET_OUTPUT;
 

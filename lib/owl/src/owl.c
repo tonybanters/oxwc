@@ -9,6 +9,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <poll.h>
+#include <errno.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -5044,19 +5046,18 @@ static void page_flip_handler(
 		output->current_bo = output->next_bo;
 		output->next_bo = NULL;
 
-		if (output->display) {
+		if (output->display && output->frame_requested) {
 			owl_render_frame(output->display, output);
 		}
 	}
 }
 
-static int handle_drm_event(int fd, uint32_t mask, void *data) {
+static void handle_drm_event(int fd) {
 	drmEventContext event_context = {
 		.version = 2,
 		.page_flip_handler = page_flip_handler,
 	};
 	drmHandleEvent(fd, &event_context);
-	return 0;
 }
 
 typedef struct owl_dmabuf_table_entry {
@@ -5959,9 +5960,6 @@ owl_display *owl_display_create(void) {
 			free(display);
 			return NULL;
 		}
-
-		display->drm_event_source = wl_event_loop_add_fd(display->event_loop, display->drm_fd,
-			WL_EVENT_READABLE, handle_drm_event, display);
 	}
 
 	owl_output_init(display);
@@ -6026,7 +6024,6 @@ void owl_display_destroy(owl_display *display) {
 	owl_output_cleanup(display);
 
 	if (display->headless_frame_timer) wl_event_source_remove(display->headless_frame_timer);
-	if (display->drm_event_source) wl_event_source_remove(display->drm_event_source);
 	if (display->egl_context) eglDestroyContext(display->egl_display, display->egl_context);
 	if (display->egl_display) eglTerminate(display->egl_display);
 	if (display->gbm_device) gbm_device_destroy(display->gbm_device);
@@ -6067,9 +6064,26 @@ void owl_display_run(owl_display *display) {
 		wl_event_source_timer_update(display->headless_frame_timer, 16);
 	}
 
+	struct pollfd fds[2] = {
+		{ .fd = wl_event_loop_get_fd(display->event_loop), .events = POLLIN },
+		{ .fd = display->headless ? -1 : display->drm_fd, .events = POLLIN },
+	};
+
 	while (display->running) {
 		wl_display_flush_clients(display->wayland_display);
-		wl_event_loop_dispatch(display->event_loop, -1);
+		if (poll(fds, 2, -1) < 0) {
+			if (errno == EINTR) continue;
+			break;
+		}
+		if (fds[1].revents & POLLIN) {
+			handle_drm_event(display->drm_fd);
+		} else if (fds[1].revents) {
+			fds[1].fd = -1;
+		}
+		if (fds[0].revents) {
+			wl_event_loop_dispatch(display->event_loop, 0);
+			owl_display_request_frame(display);
+		}
 		if (owl_session_take_needs_redraw(display)) {
 			for (int i = 0; i < display->output_count; i++) {
 				if (display->outputs[i]) {
