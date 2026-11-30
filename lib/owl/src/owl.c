@@ -4241,7 +4241,7 @@ static void kde_decoration_request_mode(
         struct wl_resource *resource,
         uint32_t mode
     ) {
-	org_kde_kwin_server_decoration_send_mode(resource, ORG_KDE_KWIN_SERVER_DECORATION_MODE_SERVER);
+	org_kde_kwin_server_decoration_send_mode(resource, mode);
 }
 
 static const struct org_kde_kwin_server_decoration_interface kde_decoration_impl = {
