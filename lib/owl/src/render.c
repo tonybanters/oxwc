@@ -1105,10 +1105,31 @@ void owl_screencopy_do_copy(owl_screencopy_frame *frame) {
         return;
     }
 
+    size_t row_size = (size_t)buffer->stride;
+    uint8_t *row = malloc(row_size);
+    if (!row) {
+        zwlr_screencopy_frame_v1_send_failed(frame->resource);
+        return;
+    }
+
+    uint8_t *top = dst;
+    uint8_t *bottom = top + row_size * (size_t)(frame->height - 1);
+    while (top < bottom) {
+        memcpy(row, top, row_size);
+        memcpy(top, bottom, row_size);
+        memcpy(bottom, row, row_size);
+        top += row_size;
+        bottom -= row_size;
+    }
+    free(row);
+
     frame->state = OWL_SCREENCOPY_FRAME_PENDING;
     frame->buffer = NULL;
 
-    zwlr_screencopy_frame_v1_send_flags(frame->resource, ZWLR_SCREENCOPY_FRAME_V1_FLAGS_Y_INVERT);
+    zwlr_screencopy_frame_v1_send_flags(frame->resource, 0);
+    if (frame->with_damage && wl_resource_get_version(frame->resource) >= 2) {
+        zwlr_screencopy_frame_v1_send_damage(frame->resource, 0, 0, frame->width, frame->height);
+    }
 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
