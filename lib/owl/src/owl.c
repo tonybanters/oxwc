@@ -265,6 +265,18 @@ static void shm_buffer_destroy_handler(struct wl_resource *resource) {
 	owl_shm_buffer *buffer = wl_resource_get_user_data(resource);
 	if (!buffer) return;
 
+	owl_display *display = buffer->pool ? buffer->pool->display : NULL;
+	if (display) {
+		for (int i = 0; i < display->screencopy_frame_count; i++) {
+			owl_screencopy_frame *frame = display->screencopy_frames[i];
+			if (frame && frame->buffer == buffer) {
+				frame->buffer = NULL;
+				frame->state = OWL_SCREENCOPY_FRAME_PENDING;
+				zwlr_screencopy_frame_v1_send_failed(frame->resource);
+			}
+		}
+	}
+
 	if (buffer->pool) shm_pool_unref(buffer->pool);
 	free(buffer);
 }
