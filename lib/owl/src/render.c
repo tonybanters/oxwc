@@ -1008,8 +1008,16 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     }
 
     if (!output->current_bo) {
-        int result = drmModeSetCrtc(display->drm_fd, output->drm_crtc_id, fb_id,
-                                    0, 0, &output->drm_connector_id, 1, (drmModeModeInfoPtr)output->drm_mode);
+        int result = drmModeSetCrtc(
+            display->drm_fd,
+            output->drm_crtc_id,
+            fb_id,
+            0,
+            0,
+            &output->drm_connector_id,
+            1,
+            (drmModeModeInfoPtr)output->drm_mode
+        );
         if (result) {
             fprintf(stderr, "owl: failed to set CRTC: %d\n", result);
             gbm_surface_release_buffer(output->gbm_surface, bo);
@@ -1021,8 +1029,13 @@ void owl_render_frame(owl_display *display, owl_output *output) {
         return;
     }
 
-    int result = drmModePageFlip(display->drm_fd, output->drm_crtc_id, fb_id,
-                                  DRM_MODE_PAGE_FLIP_EVENT, output);
+    int result = drmModePageFlip(
+        display->drm_fd,
+        output->drm_crtc_id,
+        fb_id,
+        DRM_MODE_PAGE_FLIP_EVENT,
+        output
+    );
     if (result) {
         fprintf(stderr, "owl: page flip failed: %d\n", result);
         gbm_surface_release_buffer(output->gbm_surface, bo);
