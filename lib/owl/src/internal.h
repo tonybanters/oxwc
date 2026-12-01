@@ -231,6 +231,7 @@ typedef struct owl_screencopy_frame {
 	bool overlay_cursor;
 	bool with_damage;
 	owl_shm_buffer *buffer;
+	struct owl_dmabuf_buffer *dmabuf;
 } owl_screencopy_frame;
 
 #define OWL_MAX_SCREENCOPY_FRAMES 16
@@ -638,6 +639,7 @@ void owl_invoke_gesture_callback(
 void owl_screencopy_init(owl_display *display);
 void owl_screencopy_cleanup(owl_display *display);
 void owl_screencopy_do_copy(owl_screencopy_frame *frame);
+void owl_screencopy_drop_buffer(owl_display *display, void *buffer);
 
 void owl_selection_init(owl_display *display);
 void owl_selection_send_offer(owl_display *display, struct wl_client *client);

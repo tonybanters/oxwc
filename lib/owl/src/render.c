@@ -639,6 +639,41 @@ static bool should_block_out(owl_render_target target, owl_block_out_from block)
 	return false;
 }
 
+static void draw_texture(
+        GLuint texture,
+        float x,
+        float y,
+        float width,
+        float height,
+        float src_x,
+        float src_y,
+        float src_w,
+        float src_h
+    ) {
+	glUseProgram(shader_program);
+
+	glUniform2f(uniform_surface_pos, x, y);
+	glUniform2f(uniform_surface_size, width, height);
+	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glUniform1i(uniform_texture, 0);
+
+	glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
+	glEnableVertexAttribArray(attr_position);
+	glEnableVertexAttribArray(attr_texcoord);
+	glVertexAttribPointer(attr_position, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+	glVertexAttribPointer(attr_texcoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float)));
+
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glDisableVertexAttribArray(attr_position);
+	glDisableVertexAttribArray(attr_texcoord);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void owl_render_surface(
         owl_display *display,
         owl_surface *surface,
@@ -647,8 +682,6 @@ void owl_render_surface(
     ) {
 	if (!surface || surface->texture_id == 0)
 		return;
-
-	glUseProgram(shader_program);
 
 	int width, height;
 	owl_surface_get_size(surface, &width, &height);
@@ -665,27 +698,17 @@ void owl_render_surface(
 		src_h = vp->src_height * buffer_scale / surface->texture_height;
 	}
 
-	glUniform2f(uniform_surface_pos,
-		snap_to_pixel((float)(x - render_origin_x)), snap_to_pixel((float)(y - render_origin_y)));
-	glUniform2f(uniform_surface_size, snap_to_pixel((float)width), snap_to_pixel((float)height));
-	glUniform4f(uniform_src_rect, src_x, src_y, src_w, src_h);
-
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, surface->texture_id);
-	glUniform1i(uniform_texture, 0);
-
-	glBindBuffer(GL_ARRAY_BUFFER, quad_vbo);
-	glEnableVertexAttribArray(attr_position);
-	glEnableVertexAttribArray(attr_texcoord);
-	glVertexAttribPointer(attr_position, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
-	glVertexAttribPointer(attr_texcoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float)));
-
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-	glDisableVertexAttribArray(attr_position);
-	glDisableVertexAttribArray(attr_texcoord);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glBindTexture(GL_TEXTURE_2D, 0);
+	draw_texture(
+		surface->texture_id,
+		snap_to_pixel((float)(x - render_origin_x)),
+		snap_to_pixel((float)(y - render_origin_y)),
+		snap_to_pixel((float)width),
+		snap_to_pixel((float)height),
+		src_x,
+		src_y,
+		src_w,
+		src_h
+	);
 }
 
 /**
@@ -972,22 +995,24 @@ void owl_render_frame(owl_display *display, owl_output *output) {
             }
         }
 
-        display->current_render_target = OWL_RENDER_TARGET_OUTPUT;
+        if (blocked) {
+            display->current_render_target = OWL_RENDER_TARGET_OUTPUT;
 
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(shader_program);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glUseProgram(shader_program);
 
-        wl_list_for_each_reverse(sc_window, &display->windows, link) {
-            if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
-                window_on_output(sc_window, output)) {
-                owl_render_surface_tree(display, sc_window->surface,
-                                        sc_window->x - sc_window->geometry_x,
-                                        sc_window->y - sc_window->geometry_y);
+            wl_list_for_each_reverse(sc_window, &display->windows, link) {
+                if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
+                    window_on_output(sc_window, output)) {
+                    owl_render_surface_tree(display, sc_window->surface,
+                                            sc_window->x - sc_window->geometry_x,
+                                            sc_window->y - sc_window->geometry_y);
+                }
             }
-        }
 
-        glDisable(GL_BLEND);
+            glDisable(GL_BLEND);
+        }
     }
 
     if (!eglSwapBuffers(display->egl_display, output->egl_surface)) {
@@ -1054,65 +1079,49 @@ void owl_set_render_callback(owl_display *display, owl_render_callback callback,
     display->render_callback_data = data;
 }
 
-void owl_screencopy_do_copy(owl_screencopy_frame *frame) {
-    if (!frame || !frame->buffer || !frame->output || !frame->display) {
-        if (frame && frame->resource) {
-            zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        }
-        return;
-    }
-
+static bool screencopy_copy_shm(owl_screencopy_frame *frame) {
     owl_display *display = frame->display;
     owl_output *output = frame->output;
     owl_shm_buffer *buffer = frame->buffer;
 
     if (!buffer->pool || !buffer->pool->data) {
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+        return false;
     }
 
-    uint32_t expected_stride = frame->width * 4;
-    if ((uint32_t)buffer->stride != expected_stride) {
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+    if ((uint32_t)buffer->stride != (uint32_t)frame->width * 4) {
+        return false;
     }
 
-    size_t required_size = (size_t)buffer->stride * buffer->height;
-    if (buffer->offset + required_size > (size_t)buffer->pool->size) {
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+    size_t row_size = (size_t)buffer->stride;
+    if (buffer->offset + row_size * buffer->height > (size_t)buffer->pool->size) {
+        return false;
     }
 
     if (!eglMakeCurrent(display->egl_display, output->egl_surface,
                         output->egl_surface, display->egl_context)) {
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+        return false;
     }
 
-    void *dst = (char *)buffer->pool->data + buffer->offset;
+    uint8_t *top = (uint8_t *)buffer->pool->data + buffer->offset;
     int gl_y = output->pixel_height - frame->y - frame->height;
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT 0x80E1
 #endif
     glReadPixels(frame->x, gl_y, frame->width, frame->height,
-                 GL_BGRA_EXT, GL_UNSIGNED_BYTE, dst);
+                 GL_BGRA_EXT, GL_UNSIGNED_BYTE, top);
 
     GLenum err = glGetError();
     if (err != GL_NO_ERROR) {
         fprintf(stderr, "owl: glReadPixels failed: 0x%x\n", err);
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+        return false;
     }
 
-    size_t row_size = (size_t)buffer->stride;
     uint8_t *row = malloc(row_size);
     if (!row) {
-        zwlr_screencopy_frame_v1_send_failed(frame->resource);
-        return;
+        return false;
     }
 
-    uint8_t *top = dst;
     uint8_t *bottom = top + row_size * (size_t)(frame->height - 1);
     while (top < bottom) {
         memcpy(row, top, row_size);
@@ -1122,9 +1131,89 @@ void owl_screencopy_do_copy(owl_screencopy_frame *frame) {
         bottom -= row_size;
     }
     free(row);
+    return true;
+}
+
+static bool screencopy_copy_dmabuf(owl_screencopy_frame *frame) {
+    static GLuint scratch = 0;
+    static GLuint framebuffer = 0;
+
+    owl_display *display = frame->display;
+    owl_output *output = frame->output;
+    owl_dmabuf_buffer *buffer = frame->dmabuf;
+
+    if (buffer->failed) {
+        return false;
+    }
+
+    if (!buffer->egl_image && !owl_dmabuf_import(display, buffer)) {
+        buffer->failed = true;
+        return false;
+    }
+
+    if (!eglMakeCurrent(display->egl_display, output->egl_surface,
+                        output->egl_surface, display->egl_context)) {
+        return false;
+    }
+
+    if (!scratch) {
+        glGenFramebuffers(1, &framebuffer);
+        glGenTextures(1, &scratch);
+        glBindTexture(GL_TEXTURE_2D, scratch);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    int gl_y = output->pixel_height - frame->y - frame->height;
+    glBindTexture(GL_TEXTURE_2D, scratch);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, frame->x, gl_y, frame->width, frame->height, 0);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buffer->texture_id, 0);
+
+    bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        glViewport(0, 0, frame->width, frame->height);
+        glDisable(GL_BLEND);
+        glUseProgram(shader_program);
+        glUniform2f(uniform_screen_size, (float)frame->width, (float)frame->height);
+        draw_texture(scratch, 0.0f, 0.0f, (float)frame->width, (float)frame->height, 0.0f, 0.0f, 1.0f, 1.0f);
+        glFinish();
+        glUniform2f(uniform_screen_size, (float)current_screen_width, (float)current_screen_height);
+    } else {
+        buffer->failed = true;
+    }
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, output->pixel_width, output->pixel_height);
+    return complete;
+}
+
+void owl_screencopy_do_copy(owl_screencopy_frame *frame) {
+    if (!frame || !frame->resource) {
+        return;
+    }
+
+    bool copied = false;
+    if (frame->output && frame->display) {
+        if (frame->dmabuf) {
+            copied = screencopy_copy_dmabuf(frame);
+        } else if (frame->buffer) {
+            copied = screencopy_copy_shm(frame);
+        }
+    }
 
     frame->state = OWL_SCREENCOPY_FRAME_PENDING;
     frame->buffer = NULL;
+    frame->dmabuf = NULL;
+
+    if (!copied) {
+        zwlr_screencopy_frame_v1_send_failed(frame->resource);
+        return;
+    }
 
     zwlr_screencopy_frame_v1_send_flags(frame->resource, 0);
     if (frame->with_damage && wl_resource_get_version(frame->resource) >= 2) {

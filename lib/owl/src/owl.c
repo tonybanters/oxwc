@@ -261,23 +261,29 @@ static void shm_pool_destroy_handler(struct wl_resource *resource) {
 	shm_pool_unref(pool);
 }
 
+void owl_screencopy_drop_buffer(owl_display *display, void *buffer) {
+	if (!display || !buffer) return;
+
+	for (int i = 0; i < display->screencopy_frame_count; i++) {
+		owl_screencopy_frame *frame = display->screencopy_frames[i];
+		if (!frame || (frame->buffer != buffer && frame->dmabuf != buffer)) {
+			continue;
+		}
+		frame->buffer = NULL;
+		frame->dmabuf = NULL;
+		frame->state = OWL_SCREENCOPY_FRAME_PENDING;
+		zwlr_screencopy_frame_v1_send_failed(frame->resource);
+	}
+}
+
 static void shm_buffer_destroy_handler(struct wl_resource *resource) {
 	owl_shm_buffer *buffer = wl_resource_get_user_data(resource);
 	if (!buffer) return;
 
-	owl_display *display = buffer->pool ? buffer->pool->display : NULL;
-	if (display) {
-		for (int i = 0; i < display->screencopy_frame_count; i++) {
-			owl_screencopy_frame *frame = display->screencopy_frames[i];
-			if (frame && frame->buffer == buffer) {
-				frame->buffer = NULL;
-				frame->state = OWL_SCREENCOPY_FRAME_PENDING;
-				zwlr_screencopy_frame_v1_send_failed(frame->resource);
-			}
-		}
+	if (buffer->pool) {
+		owl_screencopy_drop_buffer(buffer->pool->display, buffer);
+		shm_pool_unref(buffer->pool);
 	}
-
-	if (buffer->pool) shm_pool_unref(buffer->pool);
 	free(buffer);
 }
 
@@ -4350,10 +4356,12 @@ static void screencopy_frame_destroy(struct wl_client *client, struct wl_resourc
 	wl_resource_destroy(resource);
 }
 
-static void screencopy_frame_copy(
-        struct wl_client *client,
+static const struct wl_buffer_interface dmabuf_buffer_impl;
+
+static void screencopy_frame_start(
         struct wl_resource *resource,
-        struct wl_resource *buffer_resource
+        struct wl_resource *buffer_resource,
+        bool with_damage
     ) {
 	owl_screencopy_frame *frame = wl_resource_get_user_data(resource);
 	if (!frame) return;
@@ -4364,27 +4372,56 @@ static void screencopy_frame_copy(
 		return;
 	}
 
-	owl_shm_buffer *buffer = wl_resource_get_user_data(buffer_resource);
-	if (!buffer || !buffer->pool || !buffer->pool->data) {
+	int32_t width = 0;
+	int32_t height = 0;
+	owl_shm_buffer *shm = NULL;
+	owl_dmabuf_buffer *dmabuf = NULL;
+
+	if (wl_resource_instance_of(buffer_resource, &wl_buffer_interface, &buffer_interface)) {
+		shm = wl_resource_get_user_data(buffer_resource);
+		if (shm && shm->pool && shm->pool->data) {
+			width = shm->width;
+			height = shm->height;
+		} else {
+			shm = NULL;
+		}
+	} else if (wl_resource_instance_of(buffer_resource, &wl_buffer_interface, &dmabuf_buffer_impl)) {
+		dmabuf = wl_resource_get_user_data(buffer_resource);
+		if (dmabuf) {
+			width = dmabuf->width;
+			height = dmabuf->height;
+		}
+	}
+
+	if (!shm && !dmabuf) {
 		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
 			"invalid buffer");
 		return;
 	}
 
-	if (buffer->width != frame->width || buffer->height != frame->height) {
+	if (width != frame->width || height != frame->height) {
 		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
 			"buffer dimensions mismatch: expected %dx%d, got %dx%d",
-			frame->width, frame->height, buffer->width, buffer->height);
+			frame->width, frame->height, width, height);
 		return;
 	}
 
-	frame->buffer = buffer;
+	frame->buffer = shm;
+	frame->dmabuf = dmabuf;
 	frame->state = OWL_SCREENCOPY_FRAME_COPYING;
-	frame->with_damage = false;
+	frame->with_damage = with_damage;
 
 	if (frame->output) {
 		owl_render_frame(frame->display, frame->output);
 	}
+}
+
+static void screencopy_frame_copy(
+        struct wl_client *client,
+        struct wl_resource *resource,
+        struct wl_resource *buffer_resource
+    ) {
+	screencopy_frame_start(resource, buffer_resource, false);
 }
 
 static void screencopy_frame_copy_with_damage(
@@ -4392,35 +4429,7 @@ static void screencopy_frame_copy_with_damage(
         struct wl_resource *resource,
         struct wl_resource *buffer_resource
     ) {
-	owl_screencopy_frame *frame = wl_resource_get_user_data(resource);
-	if (!frame) return;
-
-	if (frame->state != OWL_SCREENCOPY_FRAME_PENDING) {
-		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_ALREADY_USED,
-			"frame already used");
-		return;
-	}
-
-	owl_shm_buffer *buffer = wl_resource_get_user_data(buffer_resource);
-	if (!buffer || !buffer->pool || !buffer->pool->data) {
-		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
-			"invalid buffer");
-		return;
-	}
-
-	if (buffer->width != frame->width || buffer->height != frame->height) {
-		wl_resource_post_error(resource, ZWLR_SCREENCOPY_FRAME_V1_ERROR_INVALID_BUFFER,
-			"buffer dimensions mismatch");
-		return;
-	}
-
-	frame->buffer = buffer;
-	frame->state = OWL_SCREENCOPY_FRAME_COPYING;
-	frame->with_damage = true;
-
-	if (frame->output) {
-		owl_render_frame(frame->display, frame->output);
-	}
+	screencopy_frame_start(resource, buffer_resource, true);
 }
 
 static const struct zwlr_screencopy_frame_v1_interface screencopy_frame_impl = {
@@ -4479,6 +4488,9 @@ static owl_screencopy_frame *create_screencopy_frame(
 	uint32_t stride = w * 4;
 	zwlr_screencopy_frame_v1_send_buffer(frame->resource, WL_SHM_FORMAT_XRGB8888, w, h, stride);
 	if (version >= 3) {
+		if (display->dmabuf_import_supported) {
+			zwlr_screencopy_frame_v1_send_linux_dmabuf(frame->resource, DRM_FORMAT_XRGB8888, w, h);
+		}
 		zwlr_screencopy_frame_v1_send_buffer_done(frame->resource);
 	}
 
@@ -5088,6 +5100,9 @@ static dev_t dmabuf_main_device = 0;
 
 static void dmabuf_buffer_destroy_handler(struct wl_resource *resource) {
 	owl_dmabuf_buffer *buffer = wl_resource_get_user_data(resource);
+	if (buffer) {
+		owl_screencopy_drop_buffer(buffer->display, buffer);
+	}
 	owl_dmabuf_buffer_destroy(buffer);
 }
 
