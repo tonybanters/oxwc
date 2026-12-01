@@ -966,27 +966,38 @@ void owl_render_frame(owl_display *display, owl_output *output) {
     }
 
     if (has_pending_screencopy && !display->locked) {
-        display->current_render_target = OWL_RENDER_TARGET_SCREENSHOT;
-
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(shader_program);
-
+        bool blocked = false;
         owl_window *sc_window;
-        wl_list_for_each_reverse(sc_window, &display->windows, link) {
-            if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
-                window_on_output(sc_window, output)) {
-                if (should_block_out(display->current_render_target, sc_window->block_out_from)) {
-                    owl_render_rect(sc_window->x, sc_window->y, sc_window->width, sc_window->height, 0.0f, 0.0f, 0.0f, 1.0f);
-                } else {
-                    owl_render_surface_tree(display, sc_window->surface,
-                                            sc_window->x - sc_window->geometry_x,
-                                            sc_window->y - sc_window->geometry_y);
-                }
+        wl_list_for_each(sc_window, &display->windows, link) {
+            if (sc_window->mapped && window_on_output(sc_window, output) &&
+                should_block_out(OWL_RENDER_TARGET_SCREENSHOT, sc_window->block_out_from)) {
+                blocked = true;
+                break;
             }
         }
 
-        glDisable(GL_BLEND);
+        if (blocked) {
+            display->current_render_target = OWL_RENDER_TARGET_SCREENSHOT;
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glUseProgram(shader_program);
+
+            wl_list_for_each_reverse(sc_window, &display->windows, link) {
+                if (sc_window->mapped && sc_window->surface && sc_window->surface->has_content &&
+                    window_on_output(sc_window, output)) {
+                    if (should_block_out(display->current_render_target, sc_window->block_out_from)) {
+                        owl_render_rect(sc_window->x, sc_window->y, sc_window->width, sc_window->height, 0.0f, 0.0f, 0.0f, 1.0f);
+                    } else {
+                        owl_render_surface_tree(display, sc_window->surface,
+                                                sc_window->x - sc_window->geometry_x,
+                                                sc_window->y - sc_window->geometry_y);
+                    }
+                }
+            }
+
+            glDisable(GL_BLEND);
+        }
 
         for (int i = 0; i < display->screencopy_frame_count; i++) {
             owl_screencopy_frame *frame = display->screencopy_frames[i];
