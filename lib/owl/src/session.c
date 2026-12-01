@@ -27,8 +27,9 @@ struct owl_session {
 };
 
 /**
- * restores drm master and resumes libinput. on the first activation neither
- * exists yet so it only sets active
+ * restores drm master and resumes libinput. another vt may have set its own
+ * modes, so every output drops its buffers and the next frame sets the mode
+ * again. on the first activation none of this exists yet so it only sets active
  */
 static void on_enable_seat(struct libseat *seat, void *userdata) {
 	owl_display *display = userdata;
@@ -37,6 +38,12 @@ static void on_enable_seat(struct libseat *seat, void *userdata) {
 	display->session->active = true;
 	if (display->drm_fd >= 0) drmSetMaster(display->drm_fd);
 	if (display->libinput) libinput_resume(display->libinput);
+
+	for (int i = 0; i < display->output_count; i++) {
+		if (display->outputs[i]) {
+			owl_output_drop_buffers(display->outputs[i]);
+		}
+	}
 	display->session->needs_redraw = true;
 }
 

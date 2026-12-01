@@ -3671,6 +3671,18 @@ static void output_changed(owl_output *output, bool resized) {
 	owl_display_request_frame(display);
 }
 
+void owl_output_drop_buffers(owl_output *output) {
+	if (output->current_bo) {
+		gbm_surface_release_buffer(output->gbm_surface, output->current_bo);
+		output->current_bo = NULL;
+	}
+	if (output->next_bo) {
+		gbm_surface_release_buffer(output->gbm_surface, output->next_bo);
+		output->next_bo = NULL;
+	}
+	output->page_flip_pending = false;
+}
+
 bool owl_output_set_mode(
         owl_output *output,
         int width,
@@ -3713,15 +3725,7 @@ bool owl_output_set_mode(
 		return true;
 	}
 
-	if (output->current_bo) {
-		gbm_surface_release_buffer(output->gbm_surface, output->current_bo);
-		output->current_bo = NULL;
-	}
-	if (output->next_bo) {
-		gbm_surface_release_buffer(output->gbm_surface, output->next_bo);
-		output->next_bo = NULL;
-	}
-	output->page_flip_pending = false;
+	owl_output_drop_buffers(output);
 	if (output->egl_surface) {
 		eglDestroySurface(display->egl_display, output->egl_surface);
 		output->egl_surface = NULL;
