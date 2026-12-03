@@ -1063,6 +1063,9 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 	if (rule) {
 		if (rule->tag >= 1 && rule->tag <= tag_count(server)) toplevel->tags = 1u << (rule->tag - 1);
 		if (rule->floating) set_floating(server, toplevel, true);
+		if (rule->block_screen_capture) {
+			owl_window_set_block_out_from(window, OWL_BLOCK_OUT_SCREEN_CAPTURE);
+		}
 		if (rule->width > 0.0f) {
 			if (rule->width <= 1.0f) {
 				toplevel->width.type = OXWC_WIDTH_PROPORTION;
@@ -1087,15 +1090,6 @@ static void on_window_create(owl_display *display, owl_window *window, void *dat
 	if (rule && rule->fullscreen) {
 		owl_window_set_fullscreen(window, true);
 	}
-}
-
-static void on_window_map(owl_display *display, owl_window *window, void *data) {
-	oxwc_server *server = data;
-	oxwc_window_rule *rule = find_window_rule(server, window);
-	if (rule && rule->block_screen_capture) {
-		owl_window_set_block_out_from(window, OWL_BLOCK_OUT_SCREEN_CAPTURE);
-	}
-	update_workspace_clients(server);
 }
 
 static void on_window_fullscreen(owl_display *display, owl_window *window, void *data) {
@@ -1632,7 +1626,6 @@ bool server_init(oxwc_server *server, const char *config_path) {
 
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_CREATE, on_window_create, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_DESTROY, on_window_destroy, server);
-	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_MAP, on_window_map, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_FULLSCREEN, on_window_fullscreen, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_TITLE_CHANGE, on_window_title_change, server);
 	owl_set_window_callback(server->display, OWL_WINDOW_EVENT_REQUEST_MOVE, on_window_request_move, server);

@@ -46,6 +46,18 @@ static bool ipc_send(oxwc_ipc_client *client, const char *line) {
 	return true;
 }
 
+static void ipc_send_windows(oxwc_ipc_client *client) {
+	oxwc_server *server = client->server;
+	for (oxwc_toplevel *t = server->toplevels; t; t = t->next) {
+		char line[768];
+		snprintf(line, sizeof(line), "window\t%s\t%s",
+		         t->window->app_id ? t->window->app_id : "",
+		         t->window->title ? t->window->title : "");
+		ipc_send(client, line);
+	}
+	ipc_send(client, "end");
+}
+
 static void ipc_send_keybinds(oxwc_ipc_client *client) {
 	oxwc_server *server = client->server;
 	for (int i = 0; i < server->config.keybind_count; i++) {
@@ -153,6 +165,11 @@ static bool ipc_handle_line(oxwc_ipc_client *client, char *line) {
 
 	if (strcmp(cmd, "outputs") == 0) {
 		server_broadcast_outputs(server, true);
+		return client->subscribed;
+	}
+
+	if (strcmp(cmd, "windows") == 0) {
+		ipc_send_windows(client);
 		return client->subscribed;
 	}
 

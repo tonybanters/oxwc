@@ -39,7 +39,7 @@ static int connect_socket(void) {
 int main(int argc, char **argv) {
 	if (argc < 2) {
 		fprintf(stderr, "usage: oxwc-msg <command> [args...]\n"
-		                "commands: layout, keybinds, reload, subscribe, dispatch <action> [arg]\n");
+		                "commands: layout, windows, keybinds, reload, subscribe, dispatch <action> [arg]\n");
 		return 1;
 	}
 
