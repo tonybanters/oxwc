@@ -32,6 +32,7 @@ libudev = dependency('libudev')
 libseat = dependency('libseat')
 xcb = dependency('xcb')
 xcb_composite = dependency('xcb-composite')
+xcb_render = dependency('xcb-render')
 xcursor = dependency('xcursor')
 cairo = dependency('cairo')
 pangocairo = dependency('pangocairo')
@@ -168,7 +169,7 @@ owl = static_library(
   include_directories: owl_inc,
   dependencies: [
     wayland_server, xkbcommon, libdrm, gbm, egl, glesv2,
-    libinput, libudev, libseat, xcb, xcb_composite, xcursor, libm,
+    libinput, libudev, libseat, xcb, xcb_composite, xcb_render, xcursor, libm,
   ],
 )
 owl_dep = declare_dependency(link_with: owl, include_directories: owl_inc)

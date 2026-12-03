@@ -13,6 +13,7 @@
 #include <math.h>
 #include <xcb/xcb.h>
 #include <xcb/composite.h>
+#include <xcb/render.h>
 #include <wayland-server-core.h>
 
 #define XWAYLAND_MAX_DISPLAY 32
@@ -913,6 +914,64 @@ static int handle_xcb_event(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
+static xcb_render_pictformat_t find_argb32_format(xcb_connection_t *xcb) {
+	xcb_render_query_pict_formats_reply_t *reply = xcb_render_query_pict_formats_reply(
+		xcb, xcb_render_query_pict_formats(xcb), NULL);
+	if (!reply) {
+		return 0;
+	}
+
+	xcb_render_pictformat_t format = 0;
+	xcb_render_pictforminfo_iterator_t it = xcb_render_query_pict_formats_formats_iterator(reply);
+	for (; it.rem; xcb_render_pictforminfo_next(&it)) {
+		if (it.data->type == XCB_RENDER_PICT_TYPE_DIRECT && it.data->depth == 32 &&
+		    it.data->direct.alpha_shift == 24 && it.data->direct.red_shift == 16) {
+			format = it.data->id;
+			break;
+		}
+	}
+	free(reply);
+	return format;
+}
+
+static void set_root_cursor(owl_xwayland *xwayland) {
+	xcb_connection_t *xcb = xwayland->xcb;
+	xcb_render_pictformat_t format = find_argb32_format(xcb);
+	if (!format) {
+		return;
+	}
+
+	int width, height, hotspot_x, hotspot_y;
+	const uint8_t *pixels = owl_cursor_shape_image(0, &width, &height, &hotspot_x, &hotspot_y);
+
+	xcb_pixmap_t pixmap = xcb_generate_id(xcb);
+	xcb_gcontext_t gc = xcb_generate_id(xcb);
+	xcb_render_picture_t picture = xcb_generate_id(xcb);
+	xcb_cursor_t cursor = xcb_generate_id(xcb);
+
+	xcb_create_pixmap(xcb, 32, pixmap, xwayland->root, width, height);
+	xcb_create_gc(xcb, gc, pixmap, 0, NULL);
+	xcb_put_image(xcb, XCB_IMAGE_FORMAT_Z_PIXMAP, pixmap, gc, width, height, 0, 0, 0, 32,
+	              width * height * 4, pixels);
+	xcb_render_create_picture(xcb, picture, pixmap, format, 0, NULL);
+	xcb_render_create_cursor(xcb, cursor, picture, hotspot_x, hotspot_y);
+	xcb_change_window_attributes(xcb, xwayland->root, XCB_CW_CURSOR, &cursor);
+
+	xcb_free_cursor(xcb, cursor);
+	xcb_render_free_picture(xcb, picture);
+	xcb_free_gc(xcb, gc);
+	xcb_free_pixmap(xcb, pixmap);
+}
+
+void owl_xwayland_cursor_theme_changed(owl_display *display) {
+	owl_xwayland *xwayland = display->xwayland;
+	if (!xwayland || !xwayland->ready || !xwayland->xcb) {
+		return;
+	}
+	set_root_cursor(xwayland);
+	xcb_flush(xwayland->xcb);
+}
+
 static bool xwm_start(owl_xwayland *xwayland) {
 	xwayland->xcb = xcb_connect_to_fd(xwayland->wm_fd, NULL);
 	if (!xwayland->xcb || xcb_connection_has_error(xwayland->xcb)) {
@@ -945,6 +1004,7 @@ static bool xwm_start(owl_xwayland *xwayland) {
 
 	xcb_composite_redirect_subwindows(xwayland->xcb, xwayland->root,
 	                                  XCB_COMPOSITE_REDIRECT_MANUAL);
+	set_root_cursor(xwayland);
 
 	xwayland->wm_window = xcb_generate_id(xwayland->xcb);
 	xcb_create_window(xwayland->xcb, XCB_COPY_FROM_PARENT, xwayland->wm_window,

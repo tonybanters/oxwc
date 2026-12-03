@@ -121,6 +121,7 @@ void owl_set_cursor_theme(owl_display *display, const char *theme, int size) {
 	xcursor_theme = theme && *theme ? strdup(theme) : NULL;
 	xcursor_size = size;
 	xcursor_cache_clear();
+	owl_xwayland_cursor_theme_changed(display);
 	display->cursor_generation++;
 	owl_display_request_frame(display);
 }

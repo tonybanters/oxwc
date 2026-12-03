@@ -737,6 +737,7 @@ void owl_xwayland_output_origin(
         int *y
     );
 void owl_xwayland_outputs_changed(owl_display *display);
+void owl_xwayland_cursor_theme_changed(owl_display *display);
 void owl_outputs_resend_xwayland(owl_display *display);
 float owl_surface_unscaled_factor(owl_surface *surface);
 void owl_xwayland_window_set_fullscreen(owl_window *window, bool fullscreen);
