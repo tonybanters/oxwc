@@ -48,3 +48,9 @@ ninja -C build
 * Configuration
 on first start oxwc writes =~/.config/oxwc/config.lua= and =~/.config/oxwc/lib/oxwc.lua= (type definitions for the lua language server). saving the config reloads it. TODO: documentation on lua api 
 
+** Keybindings
+Press =Mod+Shift+/= (Super+Shift+/ by default) to open the shortcut list on the focused monitor. Type to filter by key, description or group. Backspace erases a character. Use Page Up, Page Down or the scroll wheel for longer lists. Escape, Return, the shortcut again or a click outside closes the list.
+
+The list uses =oxwc-bar= and reads the current bindings each time it opens.
+
+[[file:docs/keybindings.png]]

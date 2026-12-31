@@ -56,13 +56,6 @@ typedef struct {
 	int block_count;
 } bar_config;
 
-typedef struct {
-	char keys[128];
-	char action[64];
-	char arg[128];
-	char desc[128];
-} bar_keybind;
-
 void bar_config_defaults(bar_config *config);
 void bar_config_free(bar_config *config);
 bool bar_config_fetch(bar_config *config);

@@ -191,11 +191,12 @@ executable(
   'oxwc-bar',
   files(
     'bar/bar.c',
+    'bar/hotkeys.c',
     'bar/config.c',
     'bar/blocks.c',
   ),
   client_proto_src,
-  dependencies: [wayland_client, cairo, pangocairo, libm],
+  dependencies: [wayland_client, cairo, pangocairo, xkbcommon, libm],
   install: true,
 )
 

@@ -485,6 +485,9 @@ static void pointer_button(
         return;
     }
 
+    // An overlay can appear under a stationary pointer between clicks.
+    if (state == LIBINPUT_BUTTON_STATE_PRESSED) update_pointer_focus(display);
+
     if (owl_invoke_input_callback(display, event_type, &input)) {
         return;
     }

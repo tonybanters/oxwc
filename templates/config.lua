@@ -133,10 +133,10 @@ key.bind({ modkey, "Shift" }, "Tab", oxwc.tag.view_prev_nonempty(), "Previous oc
 -- Tags are 0-indexed in the API, so tag "1" is index 0
 for i = 1, #tags do
     local k = tostring(i % 10)
-    key.bind({ modkey }, k, oxwc.tag.view(i - 1))
-    key.bind({ modkey, "Shift" }, k, oxwc.tag.move_to(i - 1))
-    key.bind({ modkey, "Control" }, k, oxwc.tag.toggle_view(i - 1))
-    key.bind({ modkey, "Control", "Shift" }, k, oxwc.tag.toggle(i - 1))
+    key.bind({ modkey }, k, oxwc.tag.view(i - 1), "View tag")
+    key.bind({ modkey, "Shift" }, k, oxwc.tag.move_to(i - 1), "Move window to tag")
+    key.bind({ modkey, "Control" }, k, oxwc.tag.toggle_view(i - 1), "Toggle tag visibility")
+    key.bind({ modkey, "Control", "Shift" }, k, oxwc.tag.toggle(i - 1), "Toggle tag on window")
 end
 
 -- Chords: press the first key with its modifiers, then the rest within two seconds
