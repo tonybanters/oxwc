@@ -1150,6 +1150,8 @@ static void on_window_activate_request(owl_display *display, owl_window *window,
 
 static bool on_key_press(owl_display *display, owl_input *input, void *data) {
 	oxwc_server *server = data;
+	// Let the overlay handle typing, including keys bound without modifiers.
+	if (server->keybind_overlay) return false;
 	return handle_keybinding(server, input->keysym, input->keysym_base, input->modifiers);
 }
 
@@ -1170,6 +1172,7 @@ static bool on_pointer_motion(owl_display *display, owl_input *input, void *data
 		return true;
 	}
 
+	if (server->keybind_overlay) return false;
 	oxwc_toplevel *toplevel = toplevel_at(server, x, y);
 	if (toplevel) {
 		oxwc_output_state *state = get_output_state(server, toplevel->output);
@@ -1201,7 +1204,7 @@ static bool on_button_press(owl_display *display, owl_input *input, void *data) 
 	int x = input->pointer_x;
 	int y = input->pointer_y;
 
-	if (owl_display_popup_at(display, x, y)) return false;
+	if (server->keybind_overlay || owl_display_popup_at(display, x, y)) return false;
 
 	oxwc_toplevel *toplevel = toplevel_at(server, x, y);
 	if (!toplevel) {
@@ -1259,11 +1262,16 @@ static void on_workspace_deactivate(owl_display *display, owl_workspace *workspa
 
 static void on_layer_surface_map(owl_display *display, owl_layer_surface *surface, void *data) {
 	oxwc_server *server = data;
+	if (surface->keyboard_interactivity == OWL_KEYBOARD_INTERACTIVITY_EXCLUSIVE &&
+	    surface->namespace && strcmp(surface->namespace, "oxwc-bar-keybinds") == 0) {
+		server->keybind_overlay = surface;
+	}
 	arrange(server);
 }
 
 static void on_layer_surface_unmap(owl_display *display, owl_layer_surface *surface, void *data) {
 	oxwc_server *server = data;
+	if (server->keybind_overlay == surface) server->keybind_overlay = NULL;
 	arrange(server);
 
 	oxwc_toplevel *focused = get_focused(server);
