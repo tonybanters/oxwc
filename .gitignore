@@ -1,3 +1,4 @@
+.gitignore
 compile_commands.json
 notes/
 .cache/
