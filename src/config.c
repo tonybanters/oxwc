@@ -1270,6 +1270,26 @@ static void install_templates(const char *dir, const char *config_path) {
 	if (access(path, F_OK) != 0) write_file(path, luarc_template);
 }
 
+char *resolve_config_path(const char *path) {
+	// TODO ensure this strdup is being freed
+    	char *config_path = path ? strdup(path) : get_default_config_path();
+
+	if (!config_path) {
+		fprintf(stderr, "oxwc: could not determine config path\n");
+		return NULL;
+	}
+
+	return config_path;
+}
+
+void gen_config(const char *path) {
+	char *dir_copy = strdup(path);
+	char *base_copy = strdup(path);
+	install_templates(strdup(dirname(dir_copy)), path);
+	free(dir_copy);
+	free(base_copy);
+}
+
 bool config_init(oxwc_server *server, const char *path) {
 	config_set_defaults(&server->config);
 	server->lua = NULL;
@@ -1279,9 +1299,8 @@ bool config_init(oxwc_server *server, const char *path) {
 	server->config_reload_timer = NULL;
 
 	bool default_path = path == NULL;
-	server->config_path = path ? strdup(path) : get_default_config_path();
+	server->config_path = resolve_config_path(path);
 	if (!server->config_path) {
-		fprintf(stderr, "oxwc: could not determine config path\n");
 		return false;
 	}
 

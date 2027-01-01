@@ -3,6 +3,8 @@
 
 #include "types.h"
 
+char *resolve_config_path(const char *path);
+void gen_config(const char *path);
 bool server_init(oxwc_server *server, const char *config_path);
 void server_run(oxwc_server *server, const char *startup_cmd);
 void server_cleanup(oxwc_server *server);
