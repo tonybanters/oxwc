@@ -674,8 +674,9 @@ static int l_input_touchpad(lua_State *L) {
 		config->touchpad_scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
 	if (s) set_string(&config->touchpad_accel_profile, s);
-	config->touchpad_pointer_accel = opt_field_number(L, 1, "pointer_accel",
-		config->touchpad_pointer_accel);
+	lua_Number d = opt_field_number(L, 1, "pointer_accel", config->touchpad_pointer_accel);
+	if (!(d >= -1.0 && d <= 1.0)) luaL_error(L, "touchpad pointer_accel must be between -1 and 1");
+	config->touchpad_pointer_accel = d;
 	return 0;
 }
 
@@ -685,7 +686,9 @@ static int l_input_mouse(lua_State *L) {
 	config->scroll_factor = (float)opt_field_number(L, 1, "scroll_factor", config->scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
 	if (s) set_string(&config->accel_profile, s);
-	config->pointer_accel = opt_field_number(L, 1, "pointer_accel", config->pointer_accel);
+	lua_Number d = opt_field_number(L, 1, "pointer_accel", config->pointer_accel);
+	if (!(d >= -1.0 && d <= 1.0)) luaL_error(L, "mouse pointer_accel must be between -1 and 1");
+	config->pointer_accel = d;
 	return 0;
 }
 
