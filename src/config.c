@@ -203,6 +203,8 @@ static void config_set_defaults(oxwc_config *config) {
 	config->floating_position = OXWC_FLOAT_CENTER;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
+	config->pointer_accel = 0.0;
+	config->touchpad_pointer_accel = 0.0;
 	config->scroll_factor = 1.0f;
 	config->touchpad_scroll_factor = 1.0f;
 	config->warp_cursor = true;
@@ -672,6 +674,8 @@ static int l_input_touchpad(lua_State *L) {
 		config->touchpad_scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
 	if (s) set_string(&config->touchpad_accel_profile, s);
+	config->touchpad_pointer_accel = opt_field_number(L, 1, "pointer_accel",
+		config->touchpad_pointer_accel);
 	return 0;
 }
 
@@ -681,6 +685,7 @@ static int l_input_mouse(lua_State *L) {
 	config->scroll_factor = (float)opt_field_number(L, 1, "scroll_factor", config->scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
 	if (s) set_string(&config->accel_profile, s);
+	config->pointer_accel = opt_field_number(L, 1, "pointer_accel", config->pointer_accel);
 	return 0;
 }
 

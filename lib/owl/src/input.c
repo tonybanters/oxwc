@@ -832,6 +832,7 @@ static void apply_device_config(owl_display *display, struct libinput_device *de
             libinput_device_config_accel_set_profile(device, LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE);
         }
     }
+    libinput_device_config_accel_set_speed(device, is_touchpad ? display->touchpad_pointer_accel : display->pointer_accel);
 }
 
 static void track_device(owl_display *display, struct libinput_device *device) {
@@ -855,22 +856,25 @@ void owl_set_touchpad_config(
         owl_display *display,
         bool tap,
         bool natural_scroll,
-        const char *accel_profile
+        const char *accel_profile,
+        double pointer_accel
     ) {
     if (!display) return;
     display->tap_to_click = tap;
     display->natural_scroll = natural_scroll;
     free(display->touchpad_accel_profile);
     display->touchpad_accel_profile = accel_profile ? strdup(accel_profile) : NULL;
+    display->touchpad_pointer_accel = pointer_accel;
     for (int i = 0; i < display->input_device_count; i++) {
         apply_device_config(display, display->input_devices[i]);
     }
 }
 
-void owl_set_mouse_config(owl_display *display, const char *accel_profile) {
+void owl_set_mouse_config(owl_display *display, const char *accel_profile, double pointer_accel) {
     if (!display) return;
     free(display->accel_profile);
     display->accel_profile = accel_profile ? strdup(accel_profile) : NULL;
+    display->pointer_accel = pointer_accel;
     for (int i = 0; i < display->input_device_count; i++) {
         apply_device_config(display, display->input_devices[i]);
     }

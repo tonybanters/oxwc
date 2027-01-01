@@ -390,6 +390,8 @@ struct owl_display {
 	bool natural_scroll;
 	char *accel_profile;
 	char *touchpad_accel_profile;
+	double pointer_accel;
+	double touchpad_pointer_accel;
 	float scroll_factor;
 	float touchpad_scroll_factor;
 	int32_t scroll_accumulated[2];
