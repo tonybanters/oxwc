@@ -809,20 +809,26 @@ void owl_input_cleanup(owl_display *display) {
 
     free(display->accel_profile);
     display->accel_profile = NULL;
+    free(display->touchpad_accel_profile);
+    display->touchpad_accel_profile = NULL;
 }
 
 static void apply_device_config(owl_display *display, struct libinput_device *device) {
-    if (libinput_device_config_tap_get_finger_count(device) > 0) {
+    bool is_touchpad = libinput_device_config_tap_get_finger_count(device) > 0;
+    if (is_touchpad) {
         libinput_device_config_tap_set_enabled(device,
             display->tap_to_click ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
     }
     if (libinput_device_config_scroll_has_natural_scroll(device)) {
         libinput_device_config_scroll_set_natural_scroll_enabled(device, display->natural_scroll ? 1 : 0);
     }
-    if (display->accel_profile && libinput_device_config_accel_is_available(device)) {
-        if (strcmp(display->accel_profile, "flat") == 0) {
+    if (!libinput_device_config_accel_is_available(device)) return;
+
+    const char *accel_profile = is_touchpad ? display->touchpad_accel_profile : display->accel_profile;
+    if (accel_profile) {
+        if (strcmp(accel_profile, "flat") == 0) {
             libinput_device_config_accel_set_profile(device, LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT);
-        } else if (strcmp(display->accel_profile, "adaptive") == 0) {
+        } else if (strcmp(accel_profile, "adaptive") == 0) {
             libinput_device_config_accel_set_profile(device, LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE);
         }
     }
@@ -854,6 +860,15 @@ void owl_set_touchpad_config(
     if (!display) return;
     display->tap_to_click = tap;
     display->natural_scroll = natural_scroll;
+    free(display->touchpad_accel_profile);
+    display->touchpad_accel_profile = accel_profile ? strdup(accel_profile) : NULL;
+    for (int i = 0; i < display->input_device_count; i++) {
+        apply_device_config(display, display->input_devices[i]);
+    }
+}
+
+void owl_set_mouse_config(owl_display *display, const char *accel_profile) {
+    if (!display) return;
     free(display->accel_profile);
     display->accel_profile = accel_profile ? strdup(accel_profile) : NULL;
     for (int i = 0; i < display->input_device_count; i++) {

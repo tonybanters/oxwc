@@ -251,6 +251,7 @@ static void config_free_strings(oxwc_config *config) {
 	free(config->xkb_variant);
 	free(config->xkb_options);
 	free(config->accel_profile);
+	free(config->touchpad_accel_profile);
 	free(config->cursor_theme);
 
 	oxwc_bar_config *bar = &config->bar;
@@ -670,7 +671,7 @@ static int l_input_touchpad(lua_State *L) {
 	config->touchpad_scroll_factor = (float)opt_field_number(L, 1, "scroll_factor",
 		config->touchpad_scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
-	if (s) set_string(&config->accel_profile, s);
+	if (s) set_string(&config->touchpad_accel_profile, s);
 	return 0;
 }
 
@@ -678,6 +679,8 @@ static int l_input_mouse(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	oxwc_config *config = cfg(L);
 	config->scroll_factor = (float)opt_field_number(L, 1, "scroll_factor", config->scroll_factor);
+	const char *s = opt_field_string(L, 1, "accel_profile");
+	if (s) set_string(&config->accel_profile, s);
 	return 0;
 }
 

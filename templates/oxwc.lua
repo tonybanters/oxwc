@@ -310,7 +310,7 @@ function oxwc.input.keyboard(options) end
 function oxwc.input.touchpad(options) end
 
 ---Mouse settings
----@param options {scroll_factor: number?} scroll_factor multiplies wheel scrolling, 1 is the default
+---@param options {accel_profile: ("adaptive"|"flat")?, scroll_factor: number?} scroll_factor multiplies wheel scrolling, 1 is the default
 function oxwc.input.mouse(options) end
 
 ---@class oxwc.rule
