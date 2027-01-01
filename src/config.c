@@ -203,6 +203,8 @@ static void config_set_defaults(oxwc_config *config) {
 	config->floating_position = OXWC_FLOAT_CENTER;
 	config->tap_to_click = true;
 	config->natural_scroll = false;
+	config->pointer_accel = 0.0;
+	config->touchpad_pointer_accel = 0.0;
 	config->scroll_factor = 1.0f;
 	config->touchpad_scroll_factor = 1.0f;
 	config->warp_cursor = true;
@@ -251,6 +253,7 @@ static void config_free_strings(oxwc_config *config) {
 	free(config->xkb_variant);
 	free(config->xkb_options);
 	free(config->accel_profile);
+	free(config->touchpad_accel_profile);
 	free(config->cursor_theme);
 
 	oxwc_bar_config *bar = &config->bar;
@@ -670,7 +673,10 @@ static int l_input_touchpad(lua_State *L) {
 	config->touchpad_scroll_factor = (float)opt_field_number(L, 1, "scroll_factor",
 		config->touchpad_scroll_factor);
 	const char *s = opt_field_string(L, 1, "accel_profile");
-	if (s) set_string(&config->accel_profile, s);
+	if (s) set_string(&config->touchpad_accel_profile, s);
+	lua_Number d = opt_field_number(L, 1, "pointer_accel", config->touchpad_pointer_accel);
+	if (!(d >= -1.0 && d <= 1.0)) luaL_error(L, "touchpad pointer_accel must be between -1 and 1");
+	config->touchpad_pointer_accel = d;
 	return 0;
 }
 
@@ -678,6 +684,11 @@ static int l_input_mouse(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	oxwc_config *config = cfg(L);
 	config->scroll_factor = (float)opt_field_number(L, 1, "scroll_factor", config->scroll_factor);
+	const char *s = opt_field_string(L, 1, "accel_profile");
+	if (s) set_string(&config->accel_profile, s);
+	lua_Number d = opt_field_number(L, 1, "pointer_accel", config->pointer_accel);
+	if (!(d >= -1.0 && d <= 1.0)) luaL_error(L, "mouse pointer_accel must be between -1 and 1");
+	config->pointer_accel = d;
 	return 0;
 }
 

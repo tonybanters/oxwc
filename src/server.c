@@ -1582,7 +1582,9 @@ static void apply_device_config(oxwc_server *server) {
 	owl_set_keyboard_layout(server->display, server->config.xkb_layout,
 	                        server->config.xkb_variant, server->config.xkb_options);
 	owl_set_touchpad_config(server->display, server->config.tap_to_click,
-	                        server->config.natural_scroll, server->config.accel_profile);
+	                        server->config.natural_scroll, server->config.touchpad_accel_profile,
+	                        server->config.touchpad_pointer_accel);
+	owl_set_mouse_config(server->display, server->config.accel_profile, server->config.pointer_accel);
 	owl_set_scroll_factor(server->display, server->config.scroll_factor,
 	                      server->config.touchpad_scroll_factor);
 	if (server->config.cursor_theme) setenv("XCURSOR_THEME", server->config.cursor_theme, 1);
