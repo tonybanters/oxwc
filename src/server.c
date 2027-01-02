@@ -686,6 +686,15 @@ static void move_to_tag(oxwc_server *server, int tag_idx) {
 	oxwc_toplevel *focused = get_focused(server);
 	if (!focused) return;
 	focused->tags = 1u << tag_idx;
+	if (server->config.follow_on_window_move) {
+		oxwc_output_state *state = get_active_state(server);
+		if (state->tagset != focused->tags) {
+			set_tagset(server, focused->tags);
+			toplevel_focus(focused);
+			update_workspace_clients(server);
+			return;
+		}
+	}
 	arrange(server);
 	update_workspace_clients(server);
 	if (!is_visible(focused)) {

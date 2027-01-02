@@ -93,6 +93,10 @@ function oxwc.set_floating_position(position) end
 ---@param enabled boolean
 function oxwc.set_tag_back_and_forth(enabled) end
 
+---Switch to the destination tag when moving a window. Default false
+---@param enabled boolean
+function oxwc.set_follow_on_window_move(enabled) end
+
 ---Move the pointer into the window that gets keyboard focus (focus_stack, tags, monitors). Default true
 ---@param enabled boolean
 function oxwc.set_warp_cursor(enabled) end
