@@ -683,22 +683,19 @@ static void view_relative_tag(oxwc_server *server, int dir, bool nonempty) {
 
 static void move_to_tag(oxwc_server *server, int tag_idx) {
 	if (tag_idx < 0 || tag_idx >= tag_count(server)) return;
-	oxwc_toplevel *focused = get_focused(server);
-	if (!focused) return;
+	oxwc_output_state *state = get_active_state(server);
+	if (!state || !state->focused) return;
+	oxwc_toplevel *focused = state->focused;
 	focused->tags = 1u << tag_idx;
-	if (server->config.follow_on_window_move) {
-		oxwc_output_state *state = get_active_state(server);
-		if (state->tagset != focused->tags) {
-			set_tagset(server, focused->tags);
-			toplevel_focus(focused);
-			update_workspace_clients(server);
-			return;
-		}
+	if (server->config.follow_on_window_move && state->tagset != focused->tags) {
+		set_output_tagset(server, state, focused->tags);
+		toplevel_focus(focused);
+	} else {
+		arrange(server);
 	}
-	arrange(server);
 	update_workspace_clients(server);
 	if (!is_visible(focused)) {
-		oxwc_output_state *state = get_output_state(server, focused->output);
+		state = get_output_state(server, focused->output);
 		if (state) state->focused = NULL;
 		focus_first_visible(server);
 	}
