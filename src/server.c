@@ -209,7 +209,17 @@ static bool is_visible(oxwc_toplevel *toplevel) {
 }
 
 static bool is_tiled(oxwc_toplevel *toplevel) {
-	return is_visible(toplevel) && !toplevel->is_fullscreen && !toplevel->is_floating;
+	if (!is_visible(toplevel) || toplevel->is_floating) {
+		return false;
+	}
+	/* A fullscreen window covers its output as an overlay only while it holds
+	 * focus. Once focus moves on it behaves like a normal tiled window again,
+	 * so focus cycling and stacking track the focused window like niri. */
+	if (toplevel->is_fullscreen) {
+		oxwc_output_state *state = get_output_state(toplevel->server, toplevel->output);
+		return !(state && state->focused == toplevel);
+	}
+	return true;
 }
 
 static bool is_tiled_on(oxwc_toplevel *toplevel, owl_output *output) {
@@ -217,7 +227,7 @@ static bool is_tiled_on(oxwc_toplevel *toplevel, owl_output *output) {
 }
 
 static bool is_focusable_on(oxwc_toplevel *toplevel, owl_output *output) {
-	return is_visible(toplevel) && toplevel->output == output && !toplevel->is_fullscreen;
+	return is_visible(toplevel) && toplevel->output == output;
 }
 
 /**
@@ -445,16 +455,6 @@ void arrange_output(oxwc_server *server, owl_output *output, bool adjust_scroll)
 	}
 
 	for (t = server->toplevels; t; t = t->next) {
-		if (t->output == output && is_visible(t) && t->is_fullscreen) {
-			owl_window_set_tiled(t->window, false);
-			owl_window_move(t->window, output->x, output->y);
-			owl_window_resize(t->window, output->width, output->height);
-			owl_window_raise(t->window);
-			return;
-		}
-	}
-
-	for (t = server->toplevels; t; t = t->next) {
 		if (t->output == output && is_visible(t) && t->is_floating) {
 			owl_window_set_tiled(t->window, false);
 			owl_window_move(t->window, t->float_x, t->float_y);
@@ -468,6 +468,14 @@ void arrange_output(oxwc_server *server, owl_output *output, bool adjust_scroll)
 	}
 	if (state->focused && state->focused->is_floating) {
 		owl_window_raise(state->focused->window);
+	}
+
+	if (state->focused && is_visible(state->focused) && state->focused->is_fullscreen) {
+		oxwc_toplevel *fs = state->focused;
+		owl_window_set_tiled(fs->window, false);
+		owl_window_move(fs->window, output->x, output->y);
+		owl_window_resize(fs->window, output->width, output->height);
+		owl_window_raise(fs->window);
 	}
 
 	int n = count_tiled_on(server, output);
