@@ -28,6 +28,8 @@ oxwc.set_terminal(terminal)
 oxwc.set_modkey(modkey)
 oxwc.set_tags(tags)
 oxwc.set_tag_back_and_forth(true)
+-- Switch to the destination tag when moving a window
+oxwc.set_follow_on_window_move(false)
 -- The pointer jumps to the window that gets keyboard focus, and follows a window sent to another monitor
 oxwc.set_warp_cursor(true)
 oxwc.set_warp_cursor_on_send(true)

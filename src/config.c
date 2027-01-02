@@ -527,6 +527,11 @@ static int l_set_tag_back_and_forth(lua_State *L) {
 	return 0;
 }
 
+static int l_set_follow_on_window_move(lua_State *L) {
+	cfg(L)->follow_on_window_move = lua_toboolean(L, 1);
+	return 0;
+}
+
 static int l_set_warp_cursor(lua_State *L) {
 	cfg(L)->warp_cursor = lua_toboolean(L, 1);
 	return 0;
@@ -973,6 +978,7 @@ static const luaL_Reg oxwc_funcs[] = {
 	{"set_layout_symbol", l_set_layout_symbol},
 	{"set_floating_position", l_set_floating_position},
 	{"set_tag_back_and_forth", l_set_tag_back_and_forth},
+	{"set_follow_on_window_move", l_set_follow_on_window_move},
 	{"set_warp_cursor", l_set_warp_cursor},
 	{"set_warp_cursor_on_send", l_set_warp_cursor_on_send},
 	{"set_focus_follows_mouse", l_set_focus_follows_mouse},
